@@ -1,0 +1,1 @@
+ALTER TABLE "campaigns" ADD COLUMN "default_min_basket_value" bigint;

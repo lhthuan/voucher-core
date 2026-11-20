@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vòng quay may mắn</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #1e293b, #0f172a);
+    color: #f8fafc;
+    padding: 24px;
+  }
+  .wrap { width: 100%; max-width: 420px; text-align: center; }
+  h1 { font-size: 22px; margin-bottom: 24px; }
+
+  .wheel-area { position: relative; width: 280px; height: 280px; margin: 0 auto 28px; }
+  .pointer {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 14px solid transparent;
+    border-right: 14px solid transparent;
+    border-top: 22px solid #f8fafc;
+    z-index: 2;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+  }
+  .wheel {
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    position: relative;
+    border: 6px solid #f8fafc;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+    transition: transform 4s cubic-bezier(0.17, 0.89, 0.32, 1.15);
+  }
+  .wheel-label {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 90px;
+    margin-left: -45px;
+    text-align: center;
+    font-weight: 700;
+    font-size: 15px;
+    color: #1e293b;
+    transform-origin: 0 0;
+  }
+
+  form { display: flex; flex-direction: column; gap: 10px; }
+  input {
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 15px;
+  }
+  input::placeholder { color: #94a3b8; }
+  button {
+    padding: 13px;
+    border-radius: 8px;
+    border: none;
+    background: #f59e0b;
+    color: #1e293b;
+    font-weight: 700;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  #result {
+    margin-top: 18px;
+    min-height: 24px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  #result.success { color: #4ade80; font-weight: 600; }
+  #result.error { color: #f87171; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🎡 Vòng quay may mắn</h1>
+
+    <div class="wheel-area">
+      <div class="pointer"></div>
+      <div id="wheel" class="wheel"></div>
+    </div>
+
+    <form id="spin-form">
+      <input id="name" placeholder="Họ tên" required autocomplete="name" />
+      <input id="phone" placeholder="Số điện thoại" required autocomplete="tel" inputmode="tel" />
+      <button type="submit" id="spin-btn">Quay ngay</button>
+    </form>
+
+    <div id="result"></div>
+  </div>
+
+  <script>
+    // ============================================================
+    // CẤU HÌNH — sửa ở đây cho khớp campaign thật, không cần đụng
+    // phần code bên dưới.
+    // ============================================================
+
+    // Phải khớp CHÍNH XÁC mệnh giá (denomination) đã khai ở "Mệnh giá / đầu
+    // mã" của campaign trên portal — dùng để: (1) vẽ vòng quay, (2) tự tìm
+    // đúng ô cần dừng lại sau khi có kết quả thật từ server. Thêm/bớt dòng ở
+    // đây nếu campaign có nhiều/ít mệnh giá hơn 3.
+    const SEGMENTS = [
+      { denomination: 38000, label: "38K", color: "#fde68a" },
+      { denomination: 68000, label: "68K", color: "#93c5fd" },
+      { denomination: 88000, label: "88K", color: "#fca5a5" },
+    ];
+
+    // Backend trung gian giữ HMAC secret hộ (xem src/app/api/lucky-spin/route.ts)
+    // — trang này KHÔNG bao giờ gọi thẳng voucher-core hay biết secret.
+    const API_ENDPOINT = "/api/lucky-spin";
+
+    // ============================================================
+    // Từ đây trở xuống là logic vẽ vòng quay + gọi API — thường không
+    // cần sửa trừ khi muốn đổi hành vi.
+    // ============================================================
+
+    const wheel = document.getElementById("wheel");
+    const anglePerSegment = 360 / SEGMENTS.length;
+
+    wheel.style.background =
+      "conic-gradient(" +
+      SEGMENTS.map((s, i) => `${s.color} ${i * anglePerSegment}deg ${(i + 1) * anglePerSegment}deg`).join(", ") +
+      ")";
+
+    SEGMENTS.forEach((s, i) => {
+      const mid = i * anglePerSegment + anglePerSegment / 2;
+      const el = document.createElement("div");
+      el.className = "wheel-label";
+      el.textContent = s.label;
+      el.style.transform = `rotate(${mid}deg) translate(0, -95px) rotate(${-mid}deg)`;
+      wheel.appendChild(el);
+    });
+
+    let currentRotation = 0;
+
+    document.getElementById("spin-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById("name").value.trim();
+      const phone = document.getElementById("phone").value.trim();
+      const btn = document.getElementById("spin-btn");
+      const result = document.getElementById("result");
+
+      btn.disabled = true;
+      result.className = "";
+      result.textContent = "Đang quay...";
+
+      let json;
+      try {
+        const res = await fetch(API_ENDPOINT, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, phone }),
+        });
+        json = await res.json();
+      } catch {
+        result.className = "error";
+        result.textContent = "Không kết nối được server — thử lại sau.";
+        btn.disabled = false;
+        return;
+      }
+
+      if (!json || !json.success) {
+        result.className = "error";
+        result.textContent = (json && json.error && json.error.message) || "Có lỗi xảy ra, thử lại sau.";
+        btn.disabled = false;
+        return;
+      }
+
+      const won = json.data;
+      const targetIndex = Math.max(
+        0,
+        SEGMENTS.findIndex((s) => s.denomination === won.denomination),
+      );
+      const targetMid = targetIndex * anglePerSegment + anglePerSegment / 2;
+      // Con trỏ cố định ở đỉnh (0deg) — quay thêm nhiều vòng cho có khí thế
+      // rồi dừng đúng góc để ô trúng nằm dưới con trỏ.
+      const extraSpins = 5;
+      currentRotation += extraSpins * 360 + (360 - targetMid);
+      wheel.style.transform = `rotate(${currentRotation}deg)`;
+
+      setTimeout(() => {
+        let msg = `🎉 Chúc mừng! Mã ${won.code} — mệnh giá ${won.denomination.toLocaleString("vi-VN")}đ`;
+        if (won.alreadyIssued) msg += " (bạn đã quay trước đó — đây là mã cũ, không cấp thêm mã mới)";
+        if (won.remainingMessage) msg += ` · ${won.remainingMessage}`;
+        result.className = "success";
+        result.textContent = msg;
+        btn.disabled = false;
+      }, 4200);
+    });
+  </script>
+</body>
+</html>

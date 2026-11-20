@@ -1,0 +1,1 @@
+ALTER TABLE "campaign_prize_tiers" ADD COLUMN "min_basket_value" bigint;
