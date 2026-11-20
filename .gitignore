@@ -47,3 +47,8 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# scratch scripts (chứa credential DB) và cấu hình local
+scratch_*
+update_campaign_type.js
+.claude/
