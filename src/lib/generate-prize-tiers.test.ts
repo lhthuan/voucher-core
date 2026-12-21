@@ -30,8 +30,9 @@ class FakePrizeTierRepo implements PrizeTierRepo {
     return new Set([...this.allCodes].filter((c) => c.startsWith(prefix)));
   }
 
-  async campaignHasPrefix(campaignId: string, codePrefix: string) {
-    return this.prizeTiers.some((t) => t.campaignId === campaignId && t.codePrefix === codePrefix);
+  async findConflictingPrefix(campaignId: string, codePrefix: string) {
+    return this.prizeTiers.find((t) => t.campaignId === campaignId &&
+      (t.codePrefix.startsWith(codePrefix) || codePrefix.startsWith(t.codePrefix)))?.codePrefix ?? null;
   }
 
   async insertPrizeTier(input: StoredTier) {
@@ -104,6 +105,44 @@ describe("generatePrizeTiers", () => {
     });
     expect(second.ok).toBe(false);
     if (!second.ok) expect(second.error.code).toBe("DUPLICATE_PREFIX");
+  });
+
+  it("không lưu dòng nào nếu một dòng phía sau trùng prefix đã có", async () => {
+    await generatePrizeTiers(repo, {
+      campaignId: "campaign-1",
+      tiers: [{ codePrefix: "DD68-", denomination: 68_000, quantity: 0 }],
+    });
+    const result = await generatePrizeTiers(repo, {
+      campaignId: "campaign-1",
+      tiers: [
+        { codePrefix: "DD38-", denomination: 38_000, quantity: 2 },
+        { codePrefix: "DD68-", denomination: 68_000, quantity: 0 },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(repo.prizeTiers.map((tier) => tier.codePrefix)).toEqual(["DD68-"]);
+    expect(repo.insertedVouchers).toHaveLength(0);
+  });
+
+  it("từ chối đầu mã chồng lấn để một voucher không thuộc hai nhóm", async () => {
+    const result = await generatePrizeTiers(repo, {
+      campaignId: "campaign-1",
+      tiers: [
+        { codePrefix: "DD-", denomination: 38_000, quantity: 0 },
+        { codePrefix: "DD-68-", denomination: 68_000, quantity: 0 },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("OVERLAPPING_PREFIX");
+    expect(repo.prizeTiers).toHaveLength(0);
+  });
+
+  it("từ chối đầu mã chồng lấn với nhóm đã lưu trước đó", async () => {
+    await generatePrizeTiers(repo, { campaignId: "campaign-1", tiers: [{ codePrefix: "DD38-", denomination: 38_000, quantity: 0 }] });
+    const result = await generatePrizeTiers(repo, { campaignId: "campaign-1", tiers: [{ codePrefix: "DD", denomination: 50_000, quantity: 0 }] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("OVERLAPPING_PREFIX");
+    expect(repo.prizeTiers).toHaveLength(1);
   });
 
   it("sinh đúng số lượng mã cho từng tier, đúng prefix, đúng mệnh giá, không trùng nhau", async () => {

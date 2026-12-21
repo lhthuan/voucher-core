@@ -181,6 +181,7 @@ export async function POST(req: NextRequest) {
           or(eq(vouchers.campaignId, campaignId), sql`${vouchers.campaignId} IS NULL`),
           eq(vouchers.status, "IMPORTED"),
           sql`${vouchers.customerPhone} IS NULL`,
+          sql`${vouchers.customerId} IS NULL`,
         ];
 
         if (denomination !== undefined && denomination !== null) {
@@ -217,6 +218,7 @@ export async function POST(req: NextRequest) {
                 sql`${vouchers.code} LIKE ${t.codePrefix + "%"}`,
                 eq(vouchers.status, "IMPORTED"),
                 sql`${vouchers.customerPhone} IS NULL`,
+                sql`${vouchers.customerId} IS NULL`,
               ),
             );
           states.push({ codePrefix: t.codePrefix, denomination: t.denomination, oddsWeight: t.oddsWeight!, remaining });
@@ -233,6 +235,7 @@ export async function POST(req: NextRequest) {
               sql`${vouchers.code} LIKE ${codePrefix + "%"}`,
               eq(vouchers.status, "IMPORTED"),
               sql`${vouchers.customerPhone} IS NULL`,
+              sql`${vouchers.customerId} IS NULL`,
             ),
           )
           .limit(1)

@@ -38,8 +38,8 @@ export default function AuditLogPage() {
 
   return (
     <div className="page">
-      <h1>Nhật ký audit</h1>
-      <p className="subtitle">Toàn bộ hành động quản trị nhạy cảm — đăng nhập, duyệt campaign, void voucher, tạo tích hợp/nhân viên...</p>
+      <h1>Nhật ký quản trị</h1>
+      <p className="subtitle">Xem các hành động quản trị được ghi nhận như đăng nhập, duyệt campaign, thu hồi voucher và tạo tích hợp.</p>
 
       <div className="card">
         <div className="card-header">

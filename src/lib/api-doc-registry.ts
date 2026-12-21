@@ -116,15 +116,18 @@ export const API_DOC_REGISTRY: ApiDocEntry[] = [
     group: "Nhập liệu",
     authType: "hmac_or_jwt",
     scope: "import",
-    description: "Nạp 1 lô mã voucher đã sinh từ ERP vào Core — idempotent theo erp_batch_ref, dedup theo code.",
+    description: "Nhập một lô mã voucher từ ERP vào Core; có thể chọn kiểm tra nghiêm ngặt toàn bộ lô.",
     notes: [
       "Nếu voucher import kèm sent_at (ZNS đã gửi trước khi import): Core tự set status=ACTIVE ngay, ghi đủ event trung gian.",
-      "Nếu campaign đích ĐÃ khai báo prefix qua prize-tiers: code phải khớp 1 prefix đã khai (PREFIX_NOT_DECLARED nếu không), và nếu prefix đó yêu cầu customer_id thì dòng thiếu sẽ bị bỏ qua (MISSING_REQUIRED_CUSTOMER_ID) — campaign CHƯA khai prefix nào thì không bị ràng buộc này.",
+      "Khi strict=true, nếu có mã trùng, sai đầu mã, sai mệnh giá hoặc thiếu customer_id bắt buộc, toàn bộ lô bị từ chối; mã lô đã tồn tại cũng bị từ chối. allow_unclassified=true cho phép mã thuộc campaign chưa khai nhóm hoặc kho chung.",
+      "Khi không bật strict, hệ thống giữ hành vi cũ: mã sai hoặc trùng có thể bị bỏ qua; gọi lại mã lô đã tồn tại trả kết quả cũ mà không nhập thêm mã.",
     ],
     bodySchema: batchesImportBodySchema,
     errorCodes: [
       { code: "EMPTY_VOUCHER_LIST", status: 422, meaning: "Mảng vouchers rỗng." },
       { code: "CAMPAIGN_NOT_FOUND", status: 422, meaning: "campaign_code không khớp campaign nào đã tồn tại." },
+      { code: "IMPORT_VALIDATION_FAILED", status: 422, meaning: "Lô kiểm tra nghiêm ngặt có dòng sai; không nhập mã nào." },
+      { code: "BATCH_ALREADY_EXISTS", status: 409, meaning: "Chế độ nghiêm ngặt không chấp nhận mã lô đã dùng." },
     ],
   },
   {

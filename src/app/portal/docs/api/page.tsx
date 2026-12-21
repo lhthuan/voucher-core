@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment } from "react";
 import { z } from "zod";
 import { API_DOC_REGISTRY, AUTH_TYPE_LABEL, COMMON_AUTH_NOTE, type ApiDocEntry } from "@/lib/api-doc-registry";
@@ -170,8 +168,8 @@ export default function ApiDocsPage() {
             không liệt kê lặp lại ở từng endpoint bên dưới.
           </li>
           <li>
-            SĐT chỉ lưu dạng hash (NĐ13/2023/NĐ-CP) — mọi field liên quan khách hàng ở request đều nhận SĐT dạng số
-            thô (server tự hash trước khi lưu), Core không bao giờ trả SĐT gốc trong response.
+            Số điện thoại gửi lên được chuẩn hoá trước khi lưu. Các API tra cứu có thể trả lại số điện thoại theo
+            quyền truy cập của tích hợp.
           </li>
         </ul>
       </div>

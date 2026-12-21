@@ -14,6 +14,8 @@ import { normalizePhone } from "@/lib/phone-format";
 
 export const bodySchema = z.object({
   erp_batch_ref: z.string().min(1),
+  strict: z.boolean().optional(),
+  allow_unclassified: z.boolean().optional(),
   vouchers: z
     .array(
       z.object({
@@ -45,6 +47,8 @@ export const bodySchema = z.object({
 const ERROR_STATUS: Record<string, number> = {
   EMPTY_VOUCHER_LIST: 422,
   CAMPAIGN_NOT_FOUND: 422,
+  IMPORT_VALIDATION_FAILED: 422,
+  BATCH_ALREADY_EXISTS: 409,
 };
 
 export async function POST(req: NextRequest) {
@@ -114,6 +118,7 @@ export async function POST(req: NextRequest) {
         const rows = await tx
           .select({
             codePrefix: campaignPrizeTiers.codePrefix,
+            denomination: campaignPrizeTiers.denomination,
             requiresCustomerId: campaignPrizeTiers.requiresCustomerId,
             minBasketValue: campaignPrizeTiers.minBasketValue,
           })
@@ -121,17 +126,19 @@ export async function POST(req: NextRequest) {
           .where(eq(campaignPrizeTiers.campaignId, campaignId));
         return rows.map((r) => ({
           codePrefix: r.codePrefix,
+          denomination: r.denomination,
           requiresCustomerId: r.requiresCustomerId ?? false,
           minBasketValue: r.minBasketValue,
         }));
       },
       async findExistingCodes(codes) {
         if (codes.length === 0) return new Set();
-        const rows = await tx
-          .select({ code: vouchers.code })
-          .from(vouchers)
-          .where(inArray(vouchers.code, [...codes]));
-        return new Set(rows.map((r) => r.code));
+        const found = new Set<string>();
+        for (let i = 0; i < codes.length; i += 5000) {
+          const rows = await tx.select({ code: vouchers.code }).from(vouchers).where(inArray(vouchers.code, [...codes.slice(i, i + 5000)]));
+          for (const row of rows) found.add(row.code);
+        }
+        return found;
       },
       async insertBatch(input) {
         const [row] = await tx
@@ -154,10 +161,10 @@ export async function POST(req: NextRequest) {
       },
       async insertVouchers(input) {
         if (input.length === 0) return [];
-        const rows = await tx
-          .insert(vouchers)
-          .values(
-            input.map((v) => ({
+        const inserted: Array<{ id: string; code: string }> = [];
+        for (let i = 0; i < input.length; i += 2000) {
+          const rows = await tx.insert(vouchers).values(
+            input.slice(i, i + 2000).map((v) => ({
               code: v.code,
               denomination: v.denomination,
               batchId: v.batchId,
@@ -177,7 +184,9 @@ export async function POST(req: NextRequest) {
             })),
           )
           .returning({ id: vouchers.id, code: vouchers.code });
-        return rows;
+          inserted.push(...rows);
+        }
+        return inserted;
       },
       async insertVoucherEvent(input) {
         await tx.insert(voucherEvents).values({
@@ -193,6 +202,8 @@ export async function POST(req: NextRequest) {
 
     return importBatch(repo, {
       erpBatchRef: body.erp_batch_ref,
+      strict: body.strict,
+      allowUnclassified: body.allow_unclassified,
       vouchers: body.vouchers.map((v) => ({
         code: v.code,
         denomination: v.denomination,

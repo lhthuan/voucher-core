@@ -46,7 +46,7 @@ export default function BranchClaimTestPage() {
 
   return (
     <div className="page">
-      <h1>Test rút mã theo chi nhánh (Mode 2)</h1>
+      <h1>Kiểm thử cấp mã tại chi nhánh</h1>
       <p className="subtitle">
         Gọi thử <span className="mono">POST /api/v1/branches/claim</span> — mô phỏng POS chi nhánh rút 1 mã còn trống
         từ lô đã cấp cho chi nhánh đó. Campaign phải <span className="mono">distribution_mode=&apos;branch_pool&apos;</span>{" "}
@@ -54,6 +54,7 @@ export default function BranchClaimTestPage() {
         bắt buộc — dùng làm mã hoá đơn/giao dịch, gọi lại đúng mã này sẽ trả về đúng mã voucher cũ (idempotent), không
         rút thêm.
       </p>
+      <div className="alert alert-error">Đây là yêu cầu thật trên môi trường đang kết nối; thao tác có thể lấy và kích hoạt một mã trong lô chi nhánh.</div>
 
       <form className="card" onSubmit={handleSubmit} style={{ maxWidth: 480 }}>
         <h2>Yêu cầu rút mã</h2>

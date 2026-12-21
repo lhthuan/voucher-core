@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { exportToCsv } from "@/lib/portal-file-import";
 import { formatDateTimeVN as fmt } from "@/lib/format-datetime";
@@ -24,7 +26,10 @@ function vnd(n: number) {
   return n.toLocaleString("vi-VN") + "đ";
 }
 
-export default function RedemptionsPage() {
+function RedemptionsPageContent() {
+  const searchParams = useSearchParams();
+  const campaignId = searchParams.get("campaign_id") ?? "";
+  const [campaign, setCampaign] = useState<{ name: string; code: string } | null>(null);
   const [rows, setRows] = useState<RedemptionRow[]>([]);
   const [offset, setOffset] = useState(0);
   const [storeId, setStoreId] = useState("");
@@ -33,7 +38,17 @@ export default function RedemptionsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!campaignId) return;
+    let active = true;
+    adminFetch<{ name: string; code: string }>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}`)
+      .then((data) => { if (active) setCampaign(data); })
+      .catch(() => { if (active) setCampaign(null); });
+    return () => { active = false; };
+  }, [campaignId]);
+
+  useEffect(() => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (campaignId) params.set("campaign_id", campaignId);
     if (storeId.trim()) params.set("store_id", storeId.trim());
     if (channel.trim()) params.set("channel", channel.trim());
     setLoading(true);
@@ -42,12 +57,18 @@ export default function RedemptionsPage() {
       .then((data) => setRows(data.redemptions))
       .catch((err) => setError(err instanceof ApiError ? err.message : "Không tải được danh sách"))
       .finally(() => setLoading(false));
-  }, [offset, storeId, channel]);
+  }, [offset, storeId, channel, campaignId]);
 
   return (
     <div className="page">
       <h1>Giao dịch đã dùng voucher</h1>
-      <p className="subtitle">Danh sách redemption ghi nhận qua /redeem hoặc đối soát ERP — lọc theo chi nhánh/kênh</p>
+      <p className="subtitle">Xem các lần sử dụng được ghi nhận qua hệ thống hoặc đối soát ERP; lọc theo chi nhánh và kênh.</p>
+      {campaignId && (
+        <div className="alert alert-ok">
+          Đang xem giao dịch của campaign {campaign ? <strong>{campaign.code} — {campaign.name}</strong> : <strong>{campaignId}</strong>}.{" "}
+          <Link href="/portal/redemptions">Xem tất cả campaign</Link>
+        </div>
+      )}
 
       <div className="card">
         <div className="card-header">
@@ -112,11 +133,11 @@ export default function RedemptionsPage() {
               <thead>
                 <tr>
                   <th>Mã voucher</th>
-                  <th>Invoice</th>
+                  <th>Hóa đơn</th>
                   <th>Chi nhánh</th>
                   <th>Kênh</th>
-                  <th>Basket total</th>
-                  <th>Applied</th>
+                  <th>Giá trị đơn</th>
+                  <th>Voucher đã áp dụng</th>
                   <th>Trạng thái</th>
                   <th>Thời gian</th>
                 </tr>
@@ -158,4 +179,8 @@ export default function RedemptionsPage() {
       </div>
     </div>
   );
+}
+
+export default function RedemptionsPage() {
+  return <Suspense fallback={<div className="page">Đang tải giao dịch...</div>}><RedemptionsPageContent /></Suspense>;
 }

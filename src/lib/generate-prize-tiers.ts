@@ -30,11 +30,9 @@ export interface PrizeTierRepo {
   // tránh sinh trùng mã, không giới hạn theo campaign vì vouchers.code là
   // UNIQUE toàn cục.
   listExistingCodesWithPrefix(prefix: string): Promise<Set<string>>;
-  // Prefix đã được khai báo CHO CHÍNH CAMPAIGN NÀY trước đó chưa (khác với
-  // listExistingCodesWithPrefix — đó là chống trùng MÃ toàn hệ thống, còn
-  // đây là chống khai TRÙNG PREFIX cho cùng 1 campaign, kể cả ở lần gọi
-  // trước, không chỉ trong cùng 1 request).
-  campaignHasPrefix(campaignId: string, codePrefix: string): Promise<boolean>;
+  // Tìm đầu mã trùng hoặc chồng lấn trong campaign, để mỗi mã chỉ thuộc
+  // một nhóm. Việc chống trùng mã toàn hệ thống là kiểm tra riêng bên trên.
+  findConflictingPrefix(campaignId: string, codePrefix: string): Promise<string | null>;
   insertPrizeTier(input: {
     campaignId: string;
     codePrefix: string;
@@ -81,6 +79,7 @@ export type GeneratePrizeTiersError =
   | { code: "CAMPAIGN_NOT_FOUND"; message: string }
   | { code: "TIERS_REQUIRED"; message: string }
   | { code: "DUPLICATE_PREFIX"; message: string }
+  | { code: "OVERLAPPING_PREFIX"; message: string }
   | { code: "CODE_GENERATION_FAILED"; message: string };
 
 export type GeneratePrizeTiersResult =
@@ -111,6 +110,10 @@ export async function generatePrizeTiers(
         error: { code: "DUPLICATE_PREFIX", message: `Prefix '${tier.codePrefix}' bị khai báo trùng trong cùng 1 lần gọi` },
       };
     }
+    const overlap = [...prefixesSeen].find((prefix) => prefix.startsWith(tier.codePrefix) || tier.codePrefix.startsWith(prefix));
+    if (overlap) {
+      return { ok: false, error: { code: "OVERLAPPING_PREFIX", message: `Đầu mã '${tier.codePrefix}' chồng lấn với '${overlap}'. Hãy chọn các đầu mã phân biệt.` } };
+    }
     prefixesSeen.add(tier.codePrefix);
   }
 
@@ -119,13 +122,17 @@ export async function generatePrizeTiers(
     return { ok: false, error: { code: "CAMPAIGN_NOT_FOUND", message: `Không tìm thấy campaign ${input.campaignId}` } };
   }
 
-  const outcomes: PrizeTierOutcome[] = [];
-
+  // Kiểm tra và chuẩn bị toàn bộ trước khi ghi: lỗi ở dòng sau không được
+  // để lại các dòng trước dù transaction nhận kết quả lỗi thay vì exception.
+  const prepared: Array<{ tier: PrizeTierInput; codes: string[] }> = [];
   for (const tier of input.tiers) {
-    if (await repo.campaignHasPrefix(campaign.id, tier.codePrefix)) {
+    const conflict = await repo.findConflictingPrefix(campaign.id, tier.codePrefix);
+    if (conflict) {
       return {
         ok: false,
-        error: { code: "DUPLICATE_PREFIX", message: `Prefix '${tier.codePrefix}' đã được khai báo trước đó cho campaign này` },
+        error: conflict === tier.codePrefix
+          ? { code: "DUPLICATE_PREFIX", message: `Đầu mã '${tier.codePrefix}' đã được khai báo trước đó cho campaign này` }
+          : { code: "OVERLAPPING_PREFIX", message: `Đầu mã '${tier.codePrefix}' chồng lấn với '${conflict}' đã khai báo. Hãy chọn đầu mã khác.` },
       };
     }
 
@@ -153,6 +160,11 @@ export async function generatePrizeTiers(
       newCodes.add(code);
     }
 
+    prepared.push({ tier, codes: [...newCodes] });
+  }
+
+  const outcomes: PrizeTierOutcome[] = [];
+  for (const { tier, codes } of prepared) {
     await repo.insertPrizeTier({
       campaignId: campaign.id,
       codePrefix: tier.codePrefix,
@@ -165,7 +177,7 @@ export async function generatePrizeTiers(
     const generated = await repo.insertVouchersBatch({
       campaignId: campaign.id,
       denomination: tier.denomination,
-      codes: [...newCodes],
+      codes,
       minBasketValue: tier.minBasketValue ?? null,
     });
 

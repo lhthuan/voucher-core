@@ -39,10 +39,10 @@ export default function RuleSetsPage() {
 
   return (
     <div className="page">
-      <h1>Eligibility rule sets</h1>
+      <h1>Quy tắc loại trừ sản phẩm</h1>
       <p className="subtitle">
-        Danh mục/nhãn hàng bị loại trừ giảm trừ voucher (Thuốc, Ecogreen, Thái Minh Miền Nam, Á Âu, Nhất Nhất...) — mỗi
-        lần tạo mới sẽ tự động thay thế version đang active, các version cũ vẫn giữ lại để đối chiếu.
+        Khai báo danh mục và nhãn hàng không được tính giảm giá voucher. Mỗi lần tạo phiên bản mới, hệ thống bật phiên bản
+        mới và tắt phiên bản đang hoạt động; các phiên bản cũ vẫn được lưu để tra cứu.
       </p>
 
       {error && <div className="alert alert-error">{error}</div>}
@@ -54,7 +54,7 @@ export default function RuleSetsPage() {
       )}
 
       <div className="card">
-        <h2>Lịch sử version</h2>
+        <h2>Lịch sử phiên bản</h2>
         {loading ? (
           <p className="muted">Đang tải...</p>
         ) : ruleSets.length === 0 ? (

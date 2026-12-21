@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { FileUploadImport } from "@/components/file-upload-import";
 import { exportToCsv, toDatetimeLocalValue, type ParsedRow } from "@/lib/portal-file-import";
@@ -65,9 +67,12 @@ function emptyRow(): Row {
   };
 }
 
-export default function BatchesImportPage() {
+function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: string }) {
+  const [defaultCampaignCode, setDefaultCampaignCode] = useState(campaignFromLink);
   const [erpBatchRef, setErpBatchRef] = useState("");
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
+  const [source, setSource] = useState<"manual" | "file">("manual");
+  const [uploadKey, setUploadKey] = useState(0);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -78,20 +83,33 @@ export default function BatchesImportPage() {
   }
 
   function handleFileRows(parsed: ParsedRow[]) {
-    setRows(
-      parsed.map((r) => ({
+    const errors: string[] = [];
+    const parsedRows = parsed.map((r, i) => {
+      const sentAt = toDatetimeLocalValue(r.sent_at ?? "");
+      const expiresAt = toDateOnlyValue(r.expires_at ?? "");
+      if (r.sent_at?.trim() && !sentAt) errors.push(`Dòng dữ liệu ${i + 1}: ngày gửi không hợp lệ.`);
+      if (r.expires_at?.trim() && !expiresAt) errors.push(`Dòng dữ liệu ${i + 1}: hạn dùng không hợp lệ.`);
+      return {
         code: r.code ?? "",
         denomination: r.denomination ?? "",
         campaignCode: r.campaign_code ?? "",
         tier: r.tier ?? "",
-        sentAt: toDatetimeLocalValue(r.sent_at ?? ""),
-        expiresAt: toDateOnlyValue(r.expires_at ?? ""),
+        sentAt,
+        expiresAt,
         customerId: r.customer_id ?? "",
         customerName: r.customer_name ?? "",
         customerPhone: r.customer_phone ?? "",
         customerExtraJson: r.customer_extra ?? "",
-      })),
-    );
+      };
+    });
+    if (errors.length) {
+      setError(`Chưa dùng file. Hãy sửa dữ liệu:\n${errors.join("\n")}`);
+      return false;
+    }
+    setError(null);
+    setRows(parsedRows);
+    setSource("file");
+    return true;
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -102,6 +120,20 @@ export default function BatchesImportPage() {
     const vouchers: Array<Record<string, unknown>> = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
+      if (!r.code.trim()) {
+        setError(`Dòng dữ liệu ${i + 1}: thiếu mã voucher. Chưa import lô.`);
+        return;
+      }
+      if (!/^[1-9]\d*$/.test(r.denomination.trim()) || !Number.isSafeInteger(Number(r.denomination))) {
+        setError(`Dòng dữ liệu ${i + 1}: mệnh giá phải là số nguyên dương, không có dấu phân cách. Chưa import lô.`);
+        return;
+      }
+      const rowCampaignCode = r.campaignCode.trim();
+      const defaultCode = defaultCampaignCode.trim();
+      if (defaultCode && rowCampaignCode && rowCampaignCode !== defaultCode) {
+        setError(`Dòng dữ liệu ${i + 1}: campaign ${rowCampaignCode} khác campaign của lô ${defaultCode}. Chưa import lô.`);
+        return;
+      }
       let customerExtra: unknown;
       if (r.customerExtraJson.trim()) {
         try {
@@ -114,7 +146,7 @@ export default function BatchesImportPage() {
       vouchers.push({
         code: r.code.trim(),
         denomination: Number(r.denomination),
-        ...(r.campaignCode.trim() ? { campaign_code: r.campaignCode.trim() } : {}),
+        ...(rowCampaignCode || defaultCode ? { campaign_code: rowCampaignCode || defaultCode } : {}),
         ...(r.tier.trim() ? { tier: r.tier.trim() } : {}),
         ...(r.sentAt ? { sent_at: new Date(r.sentAt).toISOString() } : {}),
         ...(r.expiresAt ? { expires_at: endOfDayVNIso(r.expiresAt) } : {}),
@@ -129,7 +161,7 @@ export default function BatchesImportPage() {
     try {
       const data = await adminFetch<ImportResult>("/api/v1/batches/import", {
         method: "POST",
-        body: JSON.stringify({ erp_batch_ref: erpBatchRef.trim(), vouchers }),
+        body: JSON.stringify({ erp_batch_ref: erpBatchRef.trim(), strict: true, allow_unclassified: true, vouchers }),
       });
       setResult(data);
       setRefreshToken((t) => t + 1);
@@ -144,34 +176,51 @@ export default function BatchesImportPage() {
     <div className="page">
       <h1>Import lô voucher (ERP)</h1>
       <p className="subtitle">
-        Nạp mã voucher đã sinh từ ERP vào Core theo lô, dedup theo mã + idempotent theo mã lô ERP. Nếu điền &quot;Gửi
-        lúc&quot; nghĩa là ZNS đã gửi trước khi import (case thật SNKHT7VIP) — Core tự kích hoạt thẳng lên ACTIVE và
-        ghi đủ event trung gian, không cần gọi trang Gửi voucher riêng. Các trường nâng cao (chương trình giới thiệu,
-        min_basket_value, allowed_store_ids, applicable_industries) chưa có ở form này — gọi thẳng API nếu cần.{" "}
-        <strong>Hết hạn</strong> chỉ cần chọn NGÀY — hệ thống tự hiểu là hạn dùng đến hết 23:59:59 ngày đó.
+        Nhập mã có sẵn hoặc bổ sung mã cho campaign. Hệ thống kiểm tra cả file trước khi lưu: nếu có dòng sai, không mã nào được nhập.
       </p>
+      {campaignFromLink && <p className="hint"><Link href="/portal/campaigns">← Quay về danh sách campaign</Link></p>}
 
       <form className="card" onSubmit={handleSubmit}>
         <h2>Thông tin lô</h2>
-        {error && <div className="alert alert-error">{error}</div>}
+        {error && <div className="alert alert-error" style={{ whiteSpace: "pre-line" }}>{error}</div>}
+        <div className="field" style={{ maxWidth: 480 }}>
+          <label>Campaign áp dụng cho lô (mã campaign)</label>
+          <input value={defaultCampaignCode} onChange={(e) => setDefaultCampaignCode(e.target.value)} placeholder="Ví dụ: CRM-CP-REDEEM-VOUCHER" />
+          <p className="hint">Dùng cho các dòng chưa có campaign_code. Nếu đã nhập ở đây, campaign_code trong file phải giống mã này. Để trống cả hai nếu nhập vào kho chung.</p>
+        </div>
         <div className="field" style={{ maxWidth: 360 }}>
-          <label>Mã lô ERP (erp_batch_ref)</label>
-          <input value={erpBatchRef} onChange={(e) => setErpBatchRef(e.target.value)} required />
+          <label>Lô mã theo ngày tạo trên ERP</label>
+          <input value={erpBatchRef} onChange={(e) => setErpBatchRef(e.target.value)} placeholder="ERP-20261221-01" required />
+          <p className="hint">Nhập mã để nhận diện nhóm voucher được tạo cùng ngày trên ERP. Ví dụ: ERP-20261221-01 cho lô tạo ngày 21/12/2026. Nếu một ngày có nhiều lô, dùng số cuối khác nhau: -01, -02... Mã lô đã import không được dùng lại.</p>
         </div>
 
         <h2 style={{ marginTop: 10 }}>Danh sách mã</h2>
+        <p className="hint">Mỗi dòng cần mã voucher và mệnh giá. Nếu campaign đã khai báo đầu mã, mã và mệnh giá phải khớp một nhóm đã lưu.</p>
+        <details className="hint" style={{ marginBottom: 12 }}>
+          <summary style={{ cursor: "pointer" }}>Ý nghĩa các cột tùy chọn trong file</summary>
+          <p><strong>campaign_code:</strong> campaign của mã; có thể bỏ trống nếu đã nhập campaign cho cả lô ở trên. <strong>customer_id:</strong> mã khách nếu voucher đã gắn khách hoặc nhóm yêu cầu.</p>
+          <p><strong>sent_at:</strong> chỉ điền khi voucher đã được gửi trước đó; hệ thống sẽ ghi nhận mã ở trạng thái ACTIVE. <strong>expires_at:</strong> hạn dùng riêng nếu Core cần lưu; để trống nếu ERP quản lý hạn dùng.</p>
+        </details>
         <FileUploadImport
+          key={uploadKey}
           requiredColumns={["code", "denomination"]}
           templateHeaders={["code", "denomination", "campaign_code", "tier", "sent_at", "expires_at", "customer_id", "customer_name", "customer_phone", "customer_extra"]}
           templateSample={[["SNKHT7VIP-0001", "50000", "SNKHT7VIP", "vip", "", "", "", "", "", ""]]}
           templateFilename="mau-import-lo-voucher.csv"
           onUse={handleFileRows}
+          onReset={() => { setRows([emptyRow()]); setSource("manual"); setError(null); setResult(null); }}
         />
-        <p className="hint" style={{ marginTop: -6, marginBottom: 10 }}>...hoặc thêm nhanh từng dòng bên dưới</p>
+        {source === "file" ? (
+          <div className="alert alert-ok">
+            Đã chọn {rows.length.toLocaleString("vi-VN")} dòng từ file. Nếu cần sửa, hãy sửa file và chọn lại.{" "}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setRows([emptyRow()]); setSource("manual"); setUploadKey((key) => key + 1); }}>Chuyển sang nhập thủ công</button>
+          </div>
+        ) : <p className="hint" style={{ marginTop: -6, marginBottom: 10 }}>Hoặc nhập từng mã bên dưới.</p>}
+        {source === "manual" && (
         <div className="stack">
           {rows.map((row, i) => (
             <div key={i} className="card" style={{ background: "var(--bg)", marginBottom: 0, padding: 14 }}>
-              <div className="row" style={{ alignItems: "flex-end", marginBottom: 10 }}>
+              <div className="row" style={{ alignItems: "flex-end", marginBottom: 10, flexWrap: "wrap" }}>
                 <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                   <label>Mã voucher</label>
                   <input value={row.code} onChange={(e) => updateRow(i, { code: e.target.value })} required />
@@ -205,7 +254,7 @@ export default function BatchesImportPage() {
                   Xoá
                 </button>
               </div>
-              <div className="row" style={{ alignItems: "flex-end" }}>
+              <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
                 <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                   <label>Mã khách hàng (tuỳ chọn)</label>
                   <input value={row.customerId} onChange={(e) => updateRow(i, { customerId: e.target.value })} />
@@ -230,10 +279,11 @@ export default function BatchesImportPage() {
             </div>
           ))}
         </div>
+        )}
         <div className="row" style={{ marginTop: 14 }}>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRows((rs) => [...rs, emptyRow()])}>
+          {source === "manual" && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRows((rs) => [...rs, emptyRow()])}>
             + Thêm mã
-          </button>
+          </button>}
           <button className="btn" type="submit" disabled={submitting}>
             {submitting ? "Đang import..." : "Import lô"}
           </button>
@@ -242,7 +292,7 @@ export default function BatchesImportPage() {
 
       {result && (
         <div className="card">
-          <h2>Kết quả</h2>
+          <h2>Kết quả lần nhập gần nhất: {result.erpBatchRef}</h2>
           {result.idempotentReplay && (
             <div className="alert alert-ok">Lô này đã import trước đó (idempotent) — không tạo trùng.</div>
           )}
@@ -283,6 +333,15 @@ export default function BatchesImportPage() {
       <BatchHistoryList refreshToken={refreshToken} />
     </div>
   );
+}
+
+function BatchesImportPageRoute() {
+  const campaignFromLink = useSearchParams().get("campaign_code") ?? "";
+  return <BatchesImportPageContent key={campaignFromLink} campaignFromLink={campaignFromLink} />;
+}
+
+export default function BatchesImportPage() {
+  return <Suspense fallback={<div className="page">Đang tải trang nhập mã...</div>}><BatchesImportPageRoute /></Suspense>;
 }
 
 const PAGE_SIZE = 20;
@@ -357,7 +416,7 @@ function BatchHistoryList({ refreshToken }: { refreshToken: number }) {
           <table>
             <thead>
               <tr>
-                <th>Mã lô ERP</th>
+                <th>Lô mã theo ngày tạo trên ERP</th>
                 <th>Tổng mã</th>
                 <th>Đã import</th>
                 <th>Đối soát</th>

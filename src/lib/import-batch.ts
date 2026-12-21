@@ -43,6 +43,7 @@ export interface InsertedVoucherRecord {
 
 export interface DeclaredPrizeTier {
   codePrefix: string;
+  denomination?: number;
   requiresCustomerId: boolean;
   // Giá trị bill tối thiểu NỀN cho tier này (quyết định 2026-07-31) — dùng
   // làm fallback khi dòng import KHÔNG tự mang min_basket_value riêng. Ưu
@@ -82,6 +83,8 @@ export interface ImportRepo {
 export interface ImportBatchInput {
   erpBatchRef: string;
   vouchers: readonly ImportVoucherInput[];
+  strict?: boolean;
+  allowUnclassified?: boolean;
 }
 
 export interface SkippedEntry {
@@ -99,7 +102,7 @@ export interface ImportBatchOutput {
   idempotentReplay: boolean;
 }
 
-export type ImportBatchError = { code: "EMPTY_VOUCHER_LIST"; message: string };
+export type ImportBatchError = { code: "EMPTY_VOUCHER_LIST" | "IMPORT_VALIDATION_FAILED" | "BATCH_ALREADY_EXISTS"; message: string };
 
 export type ImportBatchResult =
   | { ok: true; data: ImportBatchOutput }
@@ -132,6 +135,9 @@ export async function importBatch(
   // → trả lại kết quả cũ, không import lại.
   const existingBatch = await repo.findBatchByErpRef(input.erpBatchRef);
   if (existingBatch) {
+    if (input.strict) {
+      return { ok: false, error: { code: "BATCH_ALREADY_EXISTS", message: `Mã lô '${input.erpBatchRef}' đã tồn tại. Hãy kiểm tra lô cũ hoặc dùng mã lô mới.` } };
+    }
     return {
       ok: true,
       data: {
@@ -144,6 +150,34 @@ export async function importBatch(
         idempotentReplay: true,
       },
     };
+  }
+
+  if (input.strict) {
+    const existingCodes = await repo.findExistingCodes(input.vouchers.map((v) => v.code));
+    const campaignIds = new Set(input.vouchers.map((v) => v.campaignId).filter((id): id is string => !!id));
+    const tiersByCampaign = new Map<string, DeclaredPrizeTier[]>();
+    for (const id of campaignIds) tiersByCampaign.set(id, await repo.listPrizeTiersForCampaign(id));
+    const seen = new Set<string>();
+    const errors: string[] = [];
+    for (const [index, voucher] of input.vouchers.entries()) {
+      const problems: string[] = [];
+      if (seen.has(voucher.code)) problems.push("mã trùng trong file");
+      seen.add(voucher.code);
+      if (existingCodes.has(voucher.code)) problems.push("mã đã tồn tại trong hệ thống");
+      const tiers = voucher.campaignId ? tiersByCampaign.get(voucher.campaignId) ?? [] : [];
+      const matches = tiers.filter((tier) => voucher.code.startsWith(tier.codePrefix));
+      if (matches.length === 0 && !(input.allowUnclassified && tiers.length === 0)) problems.push("không khớp đầu mã đã lưu");
+      else if (matches.length > 1) problems.push("khớp nhiều đầu mã; cần sửa cấu hình nhóm mã");
+      else if (matches.length === 1) {
+        const tier = matches[0];
+        if (tier.denomination !== voucher.denomination) problems.push(`mệnh giá phải là ${tier.denomination ?? "giá trị của nhóm đã lưu"}`);
+        if (tier.requiresCustomerId && !voucher.customerId) problems.push("thiếu mã khách hàng");
+      }
+      if (problems.length) errors.push(`Dòng dữ liệu ${index + 1} (${voucher.code}): ${problems.join("; ")}`);
+    }
+    if (errors.length) {
+      return { ok: false, error: { code: "IMPORT_VALIDATION_FAILED", message: `Chưa import mã nào. Vui lòng sửa file:\n${errors.join("\n")}` } };
+    }
   }
 
   const checksum = computeBatchChecksum(input.vouchers.map((v) => v.code));

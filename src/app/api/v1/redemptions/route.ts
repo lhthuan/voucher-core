@@ -6,6 +6,7 @@
 // dùng portal cần mã, không cần UUID nội bộ).
 import { NextRequest } from "next/server";
 import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db";
 import { redemptions, vouchers } from "@/db/schema";
 import { apiError, apiSuccess } from "@/lib/api-response";
@@ -18,12 +19,17 @@ export async function GET(req: NextRequest) {
 
   const storeId = req.nextUrl.searchParams.get("store_id");
   const channel = req.nextUrl.searchParams.get("channel");
+  const campaignId = req.nextUrl.searchParams.get("campaign_id");
   const from = req.nextUrl.searchParams.get("from");
   const to = req.nextUrl.searchParams.get("to");
   const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") ?? 50) || 50, 200);
   const offset = Number(req.nextUrl.searchParams.get("offset") ?? 0) || 0;
 
   const conditions = [];
+  if (campaignId && !z.string().uuid().safeParse(campaignId).success) {
+    return apiError("VALIDATION_ERROR", "Mã định danh campaign không hợp lệ", 422);
+  }
+  if (campaignId) conditions.push(eq(vouchers.campaignId, campaignId));
   if (storeId) conditions.push(eq(redemptions.storeId, storeId));
   if (channel) conditions.push(eq(redemptions.channel, channel));
   if (from) conditions.push(gte(redemptions.createdAt, new Date(from)));

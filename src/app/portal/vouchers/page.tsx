@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { adminFetch, ApiError, getUser } from "@/lib/admin-portal-client";
 import { exportToCsv } from "@/lib/portal-file-import";
 import { VOUCHER_STATUSES as STATUSES, VOUCHER_STATUS_DESCRIPTIONS as STATUS_DESCRIPTIONS } from "@/lib/voucher-status-labels";
@@ -58,7 +60,9 @@ function fmtExtra(extra: Record<string, unknown> | null) {
     .join(", ");
 }
 
-export default function VoucherLookupPage() {
+function VoucherLookupPageContent() {
+  const searchParams = useSearchParams();
+  const campaignId = searchParams.get("campaign_id") ?? "";
   const user = getUser();
   const [code, setCode] = useState("");
   const [voucher, setVoucher] = useState<VoucherDetail | null>(null);
@@ -130,6 +134,12 @@ export default function VoucherLookupPage() {
     <div className="page">
       <h1>Tra cứu voucher</h1>
       <p className="subtitle">Tìm theo mã voucher, xem lịch sử chuyển trạng thái</p>
+      {campaignId && (
+        <div className="alert alert-ok">
+          Danh sách bên dưới đang lọc theo campaign đã chọn. Ô tra cứu theo mã phía trên danh sách vẫn tìm trên toàn hệ thống.{" "}
+          <Link href="/portal/vouchers">Xem voucher của tất cả campaign</Link>
+        </div>
+      )}
 
       <div className="card">
         <form onSubmit={handleSearch} className="row">
@@ -250,12 +260,16 @@ export default function VoucherLookupPage() {
         </>
       )}
 
-      <VoucherBrowseList onPick={handlePickFromList} />
+      <VoucherBrowseList key={campaignId} campaignId={campaignId} onPick={handlePickFromList} />
     </div>
   );
 }
 
-function VoucherBrowseList({ onPick }: { onPick: (code: string) => void }) {
+export default function VoucherLookupPage() {
+  return <Suspense fallback={<div className="page">Đang tải danh sách voucher...</div>}><VoucherLookupPageContent /></Suspense>;
+}
+
+function VoucherBrowseList({ onPick, campaignId }: { onPick: (code: string) => void; campaignId: string }) {
   const [rows, setRows] = useState<VoucherListRow[]>([]);
   const [count, setCount] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -269,6 +283,7 @@ function VoucherBrowseList({ onPick }: { onPick: (code: string) => void }) {
 
   useEffect(() => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (campaignId) params.set("campaign_id", campaignId);
     if (status) params.set("status", status);
     if (codePrefix.trim()) params.set("code", codePrefix.trim());
     if (phone.trim()) params.set("phone", phone.trim());
@@ -283,7 +298,7 @@ function VoucherBrowseList({ onPick }: { onPick: (code: string) => void }) {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : "Không tải được danh sách"))
       .finally(() => setLoading(false));
-  }, [offset, status, codePrefix, phone, customerName, campaignName]);
+  }, [offset, status, codePrefix, phone, customerName, campaignName, campaignId]);
 
   return (
     <div className="card">

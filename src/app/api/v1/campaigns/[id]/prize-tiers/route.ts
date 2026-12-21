@@ -57,8 +57,10 @@ const ERROR_STATUS: Record<string, number> = {
   CAMPAIGN_NOT_FOUND: 404,
   TIERS_REQUIRED: 422,
   DUPLICATE_PREFIX: 422,
+  OVERLAPPING_PREFIX: 422,
   CODE_GENERATION_FAILED: 409,
   ODDS_WEIGHT_NOT_ALLOWED: 422,
+  ODDS_WEIGHT_REQUIRED: 422,
 };
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -86,6 +88,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // đồng thời sinh trùng dữ liệu campaign_prize_tiers cho cùng campaign.
     const [campaignRow] = await tx.select().from(campaigns).where(eq(campaigns.id, id)).for("update");
 
+    if (campaignRow?.distributionMode === "weighted_random" && body.tiers.some((t) => t.odds_weight === undefined)) {
+      return {
+        ok: false as const,
+        error: { code: "ODDS_WEIGHT_REQUIRED" as const, message: "Hãy nhập tỷ trọng cho tất cả nhóm mã của campaign quay số." },
+      };
+    }
+
     if (
       campaignRow &&
       campaignRow.distributionMode !== "weighted_random" &&
@@ -112,13 +121,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           .where(sql`${vouchers.code} LIKE ${prefix + "%"}`);
         return new Set(rows.map((r) => r.code));
       },
-      async campaignHasPrefix(campaignId, codePrefix) {
-        const [row] = await tx
-          .select({ id: campaignPrizeTiers.id })
+      async findConflictingPrefix(campaignId, codePrefix) {
+        const rows = await tx
+          .select({ codePrefix: campaignPrizeTiers.codePrefix })
           .from(campaignPrizeTiers)
-          .where(and(eq(campaignPrizeTiers.campaignId, campaignId), eq(campaignPrizeTiers.codePrefix, codePrefix)))
-          .limit(1);
-        return !!row;
+          .where(eq(campaignPrizeTiers.campaignId, campaignId));
+        return rows.find((row) => row.codePrefix.startsWith(codePrefix) || codePrefix.startsWith(row.codePrefix))?.codePrefix ?? null;
       },
       async insertPrizeTier(input) {
         const [row] = await tx

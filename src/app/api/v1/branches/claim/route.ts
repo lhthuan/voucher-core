@@ -109,6 +109,8 @@ export async function POST(req: NextRequest) {
               eq(branchVoucherLots.campaignId, campaignId),
               sql`${branchVoucherLots.branchCodes} @> ARRAY[${branchCode}]::text[]`,
               eq(vouchers.status, "IMPORTED"),
+              sql`${vouchers.customerId} IS NULL`,
+              sql`${vouchers.customerPhone} IS NULL`,
             ),
           )
           .limit(1)

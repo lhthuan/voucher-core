@@ -103,16 +103,12 @@ export default function GameRulesPage() {
 
   return (
     <div className="page">
-      <h1>Game Rule</h1>
+      <h1>Luật chơi và giới hạn lượt</h1>
       <p className="subtitle">
-        Lớp kiểm tra luật chơi đứng TRƯỚC campaign trong <span className="mono">POST /api/v1/issue</span> — số lượt
-        chơi/ngày, số lượt toàn chương trình (tính theo SĐT), định dạng SĐT hợp lệ. 1 Game Rule dùng chung được cho
-        NHIỀU campaign (gắn ở khối &quot;Cấu hình&quot; trang chi tiết campaign) — khi 1 campaign gắn rule, rule{" "}
-        <strong>ghi đè hoàn toàn</strong> giới hạn <span className="mono">max_per_customer</span> của đúng campaign đó
-        và velocity-limit hệ thống (3 mã/SĐT/ngày). Để trống 2 ô giới hạn = không giới hạn. &quot;Ngày&quot; tính theo
-        giờ lịch Việt Nam (reset 0h), không phải cửa sổ trượt 24h. Ngày bắt đầu tự hiểu là 00:00:00, ngày kết thúc tự
-        hiểu là 23:59:59 (giờ VN) — chỉ cần chọn ngày, không cần chọn giờ.
+        Đặt giới hạn lượt chơi theo số điện thoại và thời gian áp dụng. Một luật có thể dùng cho nhiều campaign; gắn luật
+        tại phần cấu hình của từng campaign. Ngày được tính theo giờ Việt Nam, bắt đầu lại lúc 0 giờ.
       </p>
+      <p className="hint">Khi campaign gắn luật, giới hạn của luật thay thế giới hạn riêng của campaign và giới hạn hệ thống 3 mã/SĐT/ngày đối với API cấp mã /issue. Để trống một ô giới hạn nếu không muốn giới hạn theo tiêu chí đó.</p>
 
       <form className="card" onSubmit={handleSubmit}>
         <h2>{editingId ? "Sửa Game Rule" : "Tạo Game Rule"}</h2>

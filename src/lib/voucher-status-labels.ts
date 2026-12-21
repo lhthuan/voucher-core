@@ -16,13 +16,13 @@ export const VOUCHER_STATUSES = [
 ] as const;
 
 export const VOUCHER_STATUS_DESCRIPTIONS: Record<string, string> = {
-  IMPORTED: "Vừa nạp từ ERP/tự sinh, còn trong pool, CHƯA cấp phát cho ai.",
-  ALLOCATED: "Đã cấp phát cho 1 khách/lô chi nhánh cụ thể, CHƯA gửi ZNS/SMS.",
-  DELIVERED: "Đã gửi ZNS/SMS cho khách, đang chờ đến ngày kích hoạt hoặc xác nhận.",
-  ACTIVE: "Đang còn hiệu lực — khách dùng được tại POS/app/web ngay bây giờ.",
-  RESERVED: "Đang bị 1 giao dịch POS tạm khoá giữ chỗ (chờ redeem hoặc hết hạn giữ chỗ ~2-5 phút).",
-  REDEEMED: "Đã dùng thành công tại POS/app/web.",
-  EXPIRED: "Đã hết hạn sử dụng (HSD) mà chưa được dùng.",
-  VOIDED: "Bị admin thu hồi thủ công (gian lận, huỷ chương trình...) — không dùng được nữa.",
-  REINSTATED: "Đơn hàng dùng voucher này bị đổi trả — chờ cron tự chuyển lại ACTIVE (còn HSD) hoặc EXPIRED (hết HSD).",
+  IMPORTED: "Đã nhập hoặc tạo trong hệ thống, chưa kích hoạt qua luồng cấp mã. Mã có thể đã gắn khách từ ERP.",
+  ALLOCATED: "Đã gắn cho khách trong hệ thống, chưa hoàn tất bước gửi hoặc kích hoạt.",
+  DELIVERED: "Đã chuyển sang trạng thái đã gửi; chưa ở trạng thái sử dụng được.",
+  ACTIVE: "Đã kích hoạt. Khi sử dụng, voucher vẫn cần đáp ứng hạn dùng và các điều kiện áp dụng.",
+  RESERVED: "Đang được tạm giữ cho một giao dịch trong lúc thanh toán.",
+  REDEEMED: "Đang được ghi nhận ở trạng thái đã sử dụng.",
+  EXPIRED: "Đã được hệ thống chuyển sang trạng thái hết hạn.",
+  VOIDED: "Đã bị thu hồi và không thể tiếp tục sử dụng.",
+  REINSTATED: "Đã được hoàn lại sau giao dịch bị đảo; chờ hệ thống xác định còn hạn hay đã hết hạn.",
 };

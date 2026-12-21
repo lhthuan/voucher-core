@@ -9,9 +9,9 @@
 // — trình duyệt không thể tự ký HMAC), xem authenticate-read-request.ts.
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { campaigns } from "@/db/schema";
+import { campaigns, vouchers } from "@/db/schema";
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { authenticateReadRequest } from "@/lib/authenticate-read-request";
 import { authenticateAdminRequest } from "@/lib/authenticate-admin-request";
@@ -24,12 +24,15 @@ export async function GET(req: NextRequest) {
 
   const status = req.nextUrl.searchParams.get("status");
   const type = req.nextUrl.searchParams.get("type");
+  const query = req.nextUrl.searchParams.get("q")?.trim();
+  const includeVoucherCounts = req.nextUrl.searchParams.get("include_voucher_counts") === "true";
   const limit = Math.min(Number(req.nextUrl.searchParams.get("limit") ?? 50) || 50, 200);
   const offset = Number(req.nextUrl.searchParams.get("offset") ?? 0) || 0;
 
   const conditions = [];
   if (status) conditions.push(eq(campaigns.status, status));
   if (type) conditions.push(eq(campaigns.type, type));
+  if (query) conditions.push(or(ilike(campaigns.code, `%${query}%`), ilike(campaigns.name, `%${query}%`)));
 
   const rows = await db
     .select()
@@ -38,6 +41,16 @@ export async function GET(req: NextRequest) {
     .orderBy(desc(campaigns.createdAt))
     .limit(limit)
     .offset(offset);
+
+  if (includeVoucherCounts && rows.length > 0) {
+    const counts = await db
+      .select({ campaignId: vouchers.campaignId, voucherCount: sql<number>`count(*)::int` })
+      .from(vouchers)
+      .where(inArray(vouchers.campaignId, rows.map((row) => row.id)))
+      .groupBy(vouchers.campaignId);
+    const countByCampaign = new Map(counts.map((row) => [row.campaignId, row.voucherCount]));
+    return apiSuccess({ campaigns: rows.map((row) => ({ ...row, voucherCount: countByCampaign.get(row.id) ?? 0 })), count: rows.length, limit, offset });
+  }
 
   return apiSuccess({ campaigns: rows, count: rows.length, limit, offset });
 }

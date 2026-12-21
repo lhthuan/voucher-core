@@ -106,15 +106,12 @@ export default function IssueTestPage() {
 
   return (
     <div className="page">
-      <h1>Test cấp voucher game/event</h1>
+      <h1>Kiểm thử cấp voucher</h1>
       <p className="subtitle">
-        Gọi thử <span className="mono">POST /api/v1/issue</span> — campaign phải loại{" "}
-        <span className="mono">game</span>/<span className="mono">event</span>, đã duyệt (approved/running), và đã
-        cấu hình mệnh giá + HSD mặc định. Mỗi SĐT chỉ nhận 1 mã/campaign — gọi lại cùng SĐT sẽ trả về đúng mã cũ
-        (idempotent). Có kiểm tra blacklist, velocity limit (3 mã/SĐT/ngày — số tạm) và quota chiến dịch — trừ khi
-        campaign có gắn <a href="/portal/game-rules">Game Rule</a>, khi đó luật chơi riêng của campaign (số lượt/ngày,
-        số lượt toàn chương trình) sẽ thay thế hoàn toàn 2 giới hạn trên.
+        Gửi yêu cầu cấp mã qua API /issue cho campaign loại trò chơi, sự kiện hoặc khuyến mãi đã được duyệt hoặc đang chạy.
+        Giới hạn lượt phụ thuộc cấu hình campaign và <a href="/portal/game-rules">luật chơi</a> nếu có.
       </p>
+      <div className="alert alert-error">Đây là yêu cầu cấp mã thật trên môi trường đang kết nối; voucher có thể được tạo hoặc lấy từ kho và kích hoạt.</div>
       <p className="subtitle">
         <strong>SĐT và tên khách hàng LUÔN bắt buộc</strong> (quyết định 2026-08-01). Các thuộc tính khác (địa chỉ,
         ngày sinh, giới tính...) tuỳ chọn — gửi dưới dạng JSON tự do ở ô &quot;Thông tin thêm&quot; bên dưới, không có

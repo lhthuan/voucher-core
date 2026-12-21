@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { downloadCsvTemplate, parseSpreadsheetFile, type ParsedRow } from "@/lib/portal-file-import";
 
 interface FileUploadImportProps {
@@ -8,7 +8,8 @@ interface FileUploadImportProps {
   templateHeaders: string[];
   templateSample: string[][];
   templateFilename: string;
-  onUse: (rows: ParsedRow[]) => void;
+  onUse: (rows: ParsedRow[]) => void | boolean;
+  onReset?: () => void;
 }
 
 // Khối "tải file lên" dùng chung cho mọi trang import hàng loạt — đọc
@@ -16,25 +17,30 @@ interface FileUploadImportProps {
 // bảng + cảnh báo thiếu cột trước khi caller dùng dữ liệu. Không tự submit —
 // caller (từng trang) tự map ParsedRow → đúng field state của mình rồi vẫn
 // đi qua nút "Import"/"Đồng bộ" sẵn có, không đổi luồng gọi API.
-export function FileUploadImport({ requiredColumns, templateHeaders, templateSample, templateFilename, onUse }: FileUploadImportProps) {
+export function FileUploadImport({ requiredColumns, templateHeaders, templateSample, templateFilename, onUse, onReset }: FileUploadImportProps) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [rows, setRows] = useState<ParsedRow[] | null>(null);
   const [missingColumns, setMissingColumns] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [used, setUsed] = useState(false);
+  const selection = useRef(0);
 
   async function handleFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const selectionId = ++selection.current;
+    onReset?.();
     setError(null);
     setRows(null);
     setUsed(false);
     setFileName(file.name);
     try {
       const parsed = await parseSpreadsheetFile(file);
+      if (selection.current !== selectionId) return;
       setMissingColumns(requiredColumns.filter((c) => !parsed.headers.includes(c)));
       setRows(parsed.rows);
     } catch (err) {
+      if (selection.current !== selectionId) return;
       setError(err instanceof Error ? err.message : "Đọc file thất bại");
     }
   }
@@ -96,8 +102,7 @@ export function FileUploadImport({ requiredColumns, templateHeaders, templateSam
             style={{ marginTop: 10 }}
             disabled={missingColumns.length > 0 || rows.length === 0}
             onClick={() => {
-              onUse(rows);
-              setUsed(true);
+              setUsed(onUse(rows) !== false);
             }}
           >
             Dùng {rows.length} dòng này

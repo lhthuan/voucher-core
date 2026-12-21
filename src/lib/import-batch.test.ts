@@ -165,6 +165,81 @@ describe("importBatch", () => {
     expect(repo.insertedVouchers[0].batchId).toBe(result.data.batchId);
   });
 
+  it("import nghiêm ngặt dừng cả file nếu một dòng sai mệnh giá hoặc thiếu khách hàng", async () => {
+    repo.prizeTiersByCampaign.set("campaign-1", [
+      { codePrefix: "DD38-", denomination: 38_000, requiresCustomerId: true, minBasketValue: null },
+    ]);
+    const result = await importBatch(repo, {
+      erpBatchRef: "ERP-1", strict: true,
+      vouchers: [
+        { code: "DD38-1", denomination: 38_000, customerId: "KH1", campaignId: "campaign-1" },
+        { code: "DD38-2", denomination: 68_000, campaignId: "campaign-1" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("IMPORT_VALIDATION_FAILED");
+      expect(result.error.message).toContain("Dòng dữ liệu 2");
+      expect(result.error.message).toContain("mệnh giá phải là 38000");
+      expect(result.error.message).toContain("thiếu mã khách hàng");
+    }
+    expect(repo.insertBatchCalls).toBe(0);
+    expect(repo.insertedVouchers).toHaveLength(0);
+  });
+
+  it("import nghiêm ngặt từ chối lô cũ thay vì báo thành công với dữ liệu cũ", async () => {
+    const vouchers = [{ code: "DD38-1", denomination: 38_000, campaignId: "campaign-1" }];
+    repo.prizeTiersByCampaign.set("campaign-1", [{ codePrefix: "DD38-", denomination: 38_000, requiresCustomerId: false, minBasketValue: null }]);
+    expect((await importBatch(repo, { erpBatchRef: "ERP-1", strict: true, vouchers })).ok).toBe(true);
+    const second = await importBatch(repo, { erpBatchRef: "ERP-1", strict: true, vouchers });
+    expect(second.ok).toBe(false);
+    if (!second.ok) expect(second.error.code).toBe("BATCH_ALREADY_EXISTS");
+    expect(repo.insertedVouchers).toHaveLength(1);
+  });
+
+  it("import nghiêm ngặt phát hiện mã trùng và mã không khớp nhóm mà không ghi lô", async () => {
+    repo.existingVoucherCodes.add("DD38-EXISTS");
+    repo.prizeTiersByCampaign.set("campaign-1", [{ codePrefix: "DD38-", denomination: 38_000, requiresCustomerId: false, minBasketValue: null }]);
+    const result = await importBatch(repo, {
+      erpBatchRef: "ERP-1", strict: true,
+      vouchers: [
+        { code: "DD38-EXISTS", denomination: 38_000, campaignId: "campaign-1" },
+        { code: "OTHER-1", denomination: 38_000, campaignId: "campaign-1" },
+        { code: "OTHER-1", denomination: 38_000, campaignId: "campaign-1" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("mã đã tồn tại");
+      expect(result.error.message).toContain("không khớp đầu mã");
+      expect(result.error.message).toContain("mã trùng trong file");
+    }
+    expect(repo.insertBatchCalls).toBe(0);
+    expect(repo.insertedVouchers).toHaveLength(0);
+  });
+
+  it("cho phép import nghiêm ngặt vào campaign chưa chia nhóm khi được chọn, nhưng vẫn từ chối file có mã trùng", async () => {
+    const input = { erpBatchRef: "ERP-1", strict: true, allowUnclassified: true, vouchers: [
+      { code: "FREE-1", denomination: 5000, campaignId: "campaign-1" },
+      { code: "FREE-1", denomination: 5000, campaignId: "campaign-1" },
+    ] };
+    const duplicate = await importBatch(repo, input);
+    expect(duplicate.ok).toBe(false);
+    expect(repo.insertBatchCalls).toBe(0);
+    const valid = await importBatch(repo, { ...input, vouchers: input.vouchers.slice(0, 1) });
+    expect(valid.ok).toBe(true);
+    expect(repo.insertedVouchers).toHaveLength(1);
+  });
+
+  it("kiểm tra và nhập đủ lô 20.000 mã hợp lệ", async () => {
+    repo.prizeTiersByCampaign.set("campaign-1", [{ codePrefix: "CP5K-", denomination: 5000, requiresCustomerId: false, minBasketValue: null }]);
+    const vouchers = Array.from({ length: 20_000 }, (_, i) => ({ code: `CP5K-${i}`, denomination: 5000, campaignId: "campaign-1" }));
+    const result = await importBatch(repo, { erpBatchRef: "ERP-LARGE", strict: true, vouchers });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.importedCount).toBe(20_000);
+    expect(repo.insertedVouchers).toHaveLength(20_000);
+  });
+
   it("truyền nguyên vẹn các trường mở rộng (khách hàng, HSD, min basket, chi nhánh, ngành hàng) tới repo", async () => {
     const expiresAt = new Date("2026-08-01T00:00:00Z");
     const vouchers: ImportVoucherInput[] = [

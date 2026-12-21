@@ -27,36 +27,52 @@ function fmtVnd(n: number | null | undefined) {
   return Math.round(n).toLocaleString("vi-VN") + "đ";
 }
 
+const STATUS_NAMES: Record<string, string> = {
+  IMPORTED: "Đã nhập / tạo",
+  ALLOCATED: "Đã gắn cho khách",
+  DELIVERED: "Đã gửi",
+  ACTIVE: "Đã kích hoạt",
+  RESERVED: "Đang giữ chỗ",
+  REDEEMED: "Đã sử dụng",
+  EXPIRED: "Đã hết hạn",
+  VOIDED: "Đã thu hồi",
+  REINSTATED: "Đã hoàn lại",
+};
+
 export function CampaignReportView({ report, filenamePrefix }: { report: CampaignReport; filenamePrefix: string }) {
   return (
     <div className="stack">
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Tổng phát hành</div>
+          <div className="kpi-label">Tổng mã trong campaign</div>
           <div className="kpi-value">{report.totalIssued}</div>
+          <div className="kpi-sub">Bao gồm cả mã chưa cấp</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Redemption rate</div>
+          <div className="kpi-label">Tỷ lệ sử dụng</div>
           <div className="kpi-value">{(report.redemptionRate * 100).toFixed(1)}%</div>
-          <div className="kpi-sub">{report.redeemedCount}/{report.totalIssued} đã dùng</div>
+          <div className="kpi-sub">{report.redeemedCount} lượt sử dụng / {report.totalIssued} mã</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Doanh thu</div>
+          <div className="kpi-label">Giá trị đơn có dùng voucher</div>
           <div className="kpi-value">{fmtVnd(report.revenue)}</div>
-          <div className="kpi-sub">AOV {fmtVnd(report.aov)}</div>
+          <div className="kpi-sub">Trung bình mỗi lượt: {fmtVnd(report.aov)}</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Chi phí voucher</div>
+          <div className="kpi-label">Tổng tiền voucher đã áp dụng</div>
           <div className="kpi-value">{fmtVnd(report.totalApplied)}</div>
         </div>
       </div>
+      <p className="hint">
+        Các chỉ số sử dụng và giá trị đơn tính trên những giao dịch được ghi nhận, bao gồm cả giao dịch đã đảo do đổi trả;
+        tỷ lệ lấy số lượt sử dụng chia cho tổng số mã trong campaign.
+      </p>
 
       <div className="card">
-        <h2>Quá trình cấp phát (trạng thái vòng đời)</h2>
+        <h2>Voucher đang ở trạng thái nào?</h2>
         <p className="hint">
-          Số voucher đang ở MỖI trạng thái tại thời điểm xem báo cáo (real-time, không phải tổng luỹ kế) — cho thấy
-          bao nhiêu mã còn trong pool chưa cấp (IMPORTED), đã cấp nhưng chưa gửi (ALLOCATED), đã gửi (DELIVERED/
-          ACTIVE), đang giữ chỗ tại POS (RESERVED), đã dùng (REDEEMED), hay đã hết hạn/thu hồi.
+          Mỗi số là số mã đang ở trạng thái đó tại thời điểm mở báo cáo, không phải số lượt đã từng đi qua trạng thái.
+          Các chỉ số sử dụng phía trên tính theo giao dịch được ghi nhận và có thể khác số mã đang ở trạng thái đã sử dụng.
         </p>
         <table>
           <thead>
@@ -70,6 +86,7 @@ export function CampaignReportView({ report, filenamePrefix }: { report: Campaig
             {VOUCHER_STATUSES.map((s) => (
               <tr key={s}>
                 <td>
+                  <strong>{STATUS_NAMES[s]}</strong><br />
                   <span className={`badge badge-${s.toLowerCase()}`}>{s}</span>
                 </td>
                 <td>{report.statusCounts[s] ?? 0}</td>

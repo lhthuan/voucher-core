@@ -86,7 +86,10 @@ export default function CampaignDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
+  const [reportError, setReportError] = useState(false);
   const [prizeTiers, setPrizeTiers] = useState<PrizeTier[]>([]);
+  const [prizeTiersError, setPrizeTiersError] = useState(false);
+  const [loadingPrizeTiers, setLoadingPrizeTiers] = useState(true);
   const [branchLots, setBranchLots] = useState<BranchLot[]>([]);
 
   async function load() {
@@ -106,17 +109,22 @@ export default function CampaignDetailPage() {
     try {
       const data = await adminFetch<{ report: Report }>(`/api/v1/reports/campaign/${id}`);
       setReport(data.report);
+      setReportError(false);
     } catch {
-      // báo cáo có thể chưa có dữ liệu — bỏ qua lỗi, không chặn trang
+      setReportError(true);
     }
   }
 
   async function loadPrizeTiers() {
+    setLoadingPrizeTiers(true);
     try {
       const data = await adminFetch<{ tiers: PrizeTier[] }>(`/api/v1/campaigns/${id}/prize-tiers`);
       setPrizeTiers(data.tiers);
+      setPrizeTiersError(false);
     } catch {
-      // campaign chưa khai báo tier nào — bỏ qua lỗi, không chặn trang
+      setPrizeTiersError(true);
+    } finally {
+      setLoadingPrizeTiers(false);
     }
   }
 
@@ -177,35 +185,67 @@ export default function CampaignDetailPage() {
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-ok">{notice}</div>}
 
-      <ConfigCard campaign={campaign} onSaved={() => { setNotice("Đã lưu cấu hình."); load(); }} onError={setError} />
+      <section className="campaign-actions" aria-label="Thao tác vận hành campaign">
+        <div>
+          <strong>
+            {reportError ? "Không tải được số voucher" : report ? (report.totalIssued === 0 ? "Campaign chưa có voucher" : `Campaign có ${report.totalIssued.toLocaleString("vi-VN")} voucher`) : "Đang kiểm tra số voucher..."}
+          </strong>
+          <p className="hint">Tính tất cả mã đã gắn với campaign, gồm cả mã chưa cấp và mã đã sử dụng. Số này không tính mã trong kho chung chưa gắn campaign.</p>
+        </div>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <Link className="btn" href={`/portal/batches?campaign_code=${encodeURIComponent(campaign.code)}`}>+ Nhập / bổ sung mã ERP</Link>
+          <Link className="btn btn-secondary" href={`/portal/vouchers?campaign_id=${encodeURIComponent(campaign.id)}`}>Voucher &amp; lịch sử mã</Link>
+          <Link className="btn btn-secondary" href={`/portal/redemptions?campaign_id=${encodeURIComponent(campaign.id)}`}>Giao dịch sử dụng</Link>
+        </div>
+      </section>
 
-      {campaign.distributionMode === "direct" && (
-        <AllocateCard campaign={campaign} onError={setError} onNotice={setNotice} />
-      )}
+      <nav className="campaign-section-nav" aria-label="Các mục trong campaign">
+        <a href="#cau-hinh">Cấu hình</a>
+        <a href="#nhom-ma">Nhóm mã &amp; mệnh giá</a>
+        {campaign.distributionMode === "direct" && <a href="#cap-theo-crm">Cấp cho nhóm khách CRM</a>}
+        {campaign.distributionMode === "branch_pool" && <a href="#lo-chi-nhanh">Lô chi nhánh</a>}
+        <a href="#bao-cao">Báo cáo</a>
+      </nav>
+      <p className="hint" style={{ marginBottom: 16 }}>
+        {campaign.distributionMode === "direct"
+          ? "Cách phát hành: Trực tiếp. Nếu mã đã có từ ERP, hãy nhập mã tại trang Import lô ERP."
+          : campaign.distributionMode === "branch_pool"
+            ? "Cách phát hành: Theo cụm chi nhánh. Chuẩn bị nhóm mã rồi cấp lô cho chi nhánh."
+            : "Cách phát hành: Quay số theo tỷ lệ. Mỗi nhóm mã cần có tỷ trọng để hệ thống chọn khi quay."}
+      </p>
+
+      <ConfigCard campaign={campaign} onSaved={() => { setNotice("Đã lưu cấu hình."); load(); }} onError={setError} />
 
       <PrizeTiersCard
         campaign={campaign}
         tiers={prizeTiers}
+        loading={loadingPrizeTiers}
+        loadError={prizeTiersError}
         onError={setError}
         onNotice={setNotice}
-        onGenerated={loadPrizeTiers}
+        onGenerated={() => { loadPrizeTiers(); loadReport(); }}
+        onReload={loadPrizeTiers}
       />
+
+      {campaign.distributionMode === "direct" && (
+        <AllocateCard campaign={campaign} onError={setError} onNotice={(message) => { setNotice(message); loadReport(); }} />
+      )}
 
       {campaign.distributionMode === "branch_pool" && (
         <BranchLotsCard campaign={campaign} lots={branchLots} onError={setError} onNotice={setNotice} onAllocated={loadBranchLots} />
       )}
 
-      {report && (
-        <div className="card">
+      <div className="card" id="bao-cao">
           <div className="card-header">
             <h2 style={{ margin: 0 }}>Báo cáo</h2>
-            <Link href={`/portal/reports?campaign_id=${campaign.id}`} className="btn btn-secondary btn-sm">
-              Mở ở trang Báo cáo
-            </Link>
+            <div className="row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadReport}>Cập nhật số liệu</button>
+              <Link href={`/portal/reports?campaign_id=${campaign.id}`} className="btn btn-secondary btn-sm">Mở báo cáo chi tiết</Link>
+            </div>
           </div>
-          <CampaignReportView report={report} filenamePrefix={`bao-cao-${campaign.code}`} />
-        </div>
-      )}
+          {reportError ? <div className="alert alert-error">Không tải được báo cáo. Hãy bấm “Cập nhật số liệu” để thử lại.</div>
+            : report ? <CampaignReportView report={report} filenamePrefix={`bao-cao-${campaign.code}`} /> : <p className="hint">Đang tải báo cáo...</p>}
+      </div>
 
       {user?.role === "admin" && <DangerZoneCard campaign={campaign} />}
     </div>
@@ -272,17 +312,20 @@ function ConfigCard({
   }
 
   return (
-    <div className="card">
-      <h2>Cấu hình</h2>
+    <div className="card" id="cau-hinh">
+      <h2>Thông tin và cấu hình</h2>
+      <p className="hint">Thiết lập thời gian chương trình và giá trị mặc định khi hệ thống tự cấp mã.</p>
       <form onSubmit={handleSubmit}>
+        <h3>Thông tin chung</h3>
         <div className="field-row">
           <div className="field">
             <label>Tên campaign</label>
             <input value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
           <div className="field">
-            <label>Quota tổng</label>
+            <label>Giới hạn số mã (quota)</label>
             <input type="number" min={1} value={quotaTotal} onChange={(e) => setQuotaTotal(e.target.value)} placeholder="Không giới hạn" />
+            <p className="hint">Áp dụng khi cấp theo nhóm khách CRM hoặc tự tạo mã qua /issue. Không tự chặn việc import hay tạo nhóm mã.</p>
           </div>
         </div>
         <div className="field-row">
@@ -294,39 +337,44 @@ function ConfigCard({
               onChange={(e) => setStartsAt(e.target.value)}
               disabled={!isDraft}
             />
-            <p className="hint">{isDraft ? "Còn draft nên sửa được." : "Đã duyệt/chạy — khoá lại, không sửa được nữa."}</p>
+            <p className="hint">{isDraft ? "Có thể sửa khi chương trình còn bản nháp." : "Không thể sửa ngày bắt đầu sau khi duyệt."}</p>
           </div>
           <div className="field">
             <label>Kết thúc (23:59:59 giờ VN)</label>
             <input type="date" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
           </div>
         </div>
+        <h3>Giá trị mặc định khi cấp mã</h3>
+        <p className="hint">Các thiết lập này dành cho những cách cấp mã do hệ thống thực hiện. Mã nhập từ ERP có mệnh giá theo file.</p>
         <div className="field-row">
           <div className="field">
             <label>Mệnh giá mặc định (VND)</label>
             <input type="number" min={1} value={defaultDenomination} onChange={(e) => setDefaultDenomination(e.target.value)} placeholder="vd 50000" />
-            <p className="hint">Bắt buộc để dùng Allocate hoặc Issue (game/event) nhánh 1 mệnh giá.</p>
+            <p className="hint">Bắt buộc khi cấp cho nhóm khách CRM. Khi /issue tự tạo mã mà chưa cấu hình, hệ thống có thể dùng 100.000đ.</p>
           </div>
           <div className="field">
-            <label>HSD mặc định (số ngày)</label>
+            <label>Hạn dùng mặc định sau khi cấp (số ngày)</label>
             <input type="number" min={1} value={defaultValidityDays} onChange={(e) => setDefaultValidityDays(e.target.value)} placeholder="vd 7" />
-            <p className="hint">Dùng cho POST /issue (game/event).</p>
+            <p className="hint">Khi /issue hoặc chi nhánh lấy mã, hệ thống tính lại hạn dùng, kể cả khi mã đã có hạn riêng. Nếu để trống, /issue dùng 1 ngày; chi nhánh không thể lấy mã.</p>
           </div>
         </div>
+        <details className="campaign-details">
+          <summary>Cài đặt gửi tin và tích hợp{gameRuleId ? " · Đã chọn luật chơi" : ""}</summary>
+          <p className="hint">Chỉ cần mở phần này khi hệ thống gửi tin hoặc ứng dụng bên ngoài gọi API cấp mã.</p>
         <div className="field-row">
           <div className="field">
-            <label>ZNS template ID</label>
+            <label>Mã mẫu tin Zalo ZNS</label>
             <input value={znsTemplateId} onChange={(e) => setZnsTemplateId(e.target.value)} placeholder="mã template Zalo thật" />
           </div>
           <div className="field">
-            <label>SMS template ID</label>
+            <label>Mã mẫu tin SMS</label>
             <input value={smsTemplateId} onChange={(e) => setSmsTemplateId(e.target.value)} />
           </div>
         </div>
         <div className="field">
-          <label>Game Rule (luật chơi cho POST /issue)</label>
+          <label>Luật chơi cho ứng dụng cấp mã (/issue)</label>
           <select value={gameRuleId} onChange={(e) => setGameRuleId(e.target.value)}>
-            <option value="">Không dùng Game Rule</option>
+            <option value="">Không dùng luật chơi riêng</option>
             {gameRules.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -335,24 +383,23 @@ function ConfigCard({
             ))}
           </select>
           <p className="hint">
-            Gắn rule sẽ <strong>ghi đè hoàn toàn</strong> giới hạn <span className="mono">max_per_customer</span> của
-            campaign này và velocity-limit hệ thống (3 mã/SĐT/ngày) — số lượt/ngày, số lượt toàn chương trình sẽ do{" "}
-            <a href="/portal/game-rules">Game Rule</a> quyết định thay thế. Không chọn thì giữ nguyên hành vi cũ.
+            Nếu chọn <a href="/portal/game-rules">luật chơi</a>, giới hạn lượt theo ngày và toàn chương trình của luật
+            đó sẽ thay thế giới hạn cấp mã của campaign và giới hạn hệ thống 3 mã/SĐT/ngày khi gọi /issue.
           </p>
         </div>
         <div className="field">
-          <label>Thuộc tính khách hàng tuỳ chọn muốn thu thập (phân tách bởi dấu phẩy)</label>
+          <label>Thông tin khách hàng gợi ý thu thập (cách nhau bằng dấu phẩy)</label>
           <input
             value={customerExtraFields}
             onChange={(e) => setCustomerExtraFields(e.target.value)}
             placeholder="vd date_of_birth, gender, address"
           />
           <p className="hint">
-            Chỉ là GỢI Ý cho bên gọi <span className="mono">POST /api/v1/issue</span> biết nên gửi field gì vào{" "}
-            <span className="mono">customer_extra</span> — KHÔNG validate cứng, caller vẫn gửi được field khác hoặc
-            bỏ trống. SĐT và tên khách hàng LUÔN bắt buộc, không cần khai ở đây.
+            Đây chỉ là gợi ý cho ứng dụng gọi /issue, không bắt buộc khách phải cung cấp. Tên và số điện thoại đã là
+            thông tin bắt buộc khi gọi /issue, không cần khai lại tại đây.
           </p>
         </div>
+        </details>
         <button className="btn btn-secondary" type="submit" disabled={saving}>
           {saving ? "Đang lưu..." : "Lưu cấu hình"}
         </button>
@@ -499,27 +546,28 @@ function AllocateCard({
   }
 
   return (
-    <div className="card">
-      <h2>Allocate theo segment CRM</h2>
+    <div className="card" id="cap-theo-crm">
+      <h2>Cấp mã cho nhóm khách từ CRM</h2>
       <p className="hint">
-        Cấp voucher HÀNG LOẠT cho 1 nhóm khách hàng đã đồng bộ từ CRM (trang{" "}
-        <a href="/portal/customer-segments">Segment CRM</a>, upload trước theo tier/rfm_segment) — khác với import mã
-        có sẵn từ ERP hay game/chi nhánh tự xin mã. Mỗi khách khớp điều kiện lọc bên dưới được Core{" "}
-        <strong>tự sinh 1 mã riêng</strong> (mệnh giá lấy từ &quot;Mệnh giá mặc định&quot; ở khối Cấu hình phía trên,
-        mã dạng <span className="mono">{campaign.code}-{"{mã KH}"}</span>), voucher tạo ra ở trạng thái{" "}
-        <span className="mono">ALLOCATED</span> — <strong>CHƯA gửi ZNS/SMS</strong>, cần qua trang{" "}
-        <a href="/portal/dispatch">Gửi ZNS/SMS</a> riêng để gửi cho khách. Gọi lại nhiều lần cho cùng segment không
-        tạo trùng mã (tự động idempotent).
+        Dùng khi muốn hệ thống tạo voucher cho nhóm khách đã đồng bộ từ CRM. Nếu bạn đã có mã từ ERP, hãy dùng{" "}
+        <Link href={`/portal/batches?campaign_code=${encodeURIComponent(campaign.code)}`}>Import lô ERP</Link>.
       </p>
-      {!canAllocate && <p className="hint">Campaign phải ở trạng thái approved/running mới allocate được.</p>}
-      {user?.role !== "admin" && <p className="hint">Chỉ role admin được allocate.</p>}
+      <details className="campaign-details">
+      <summary>Chọn nhóm khách và cấp mã</summary>
+      <p className="hint">
+        Trước tiên, đồng bộ khách tại <Link href="/portal/customer-segments">Segment CRM</Link> và đặt mệnh giá mặc định
+        trong phần cấu hình. Hệ thống tạo mã cho khách phù hợp; mã được gắn cho khách nhưng chưa gửi. Sau đó dùng trang{" "}
+        <Link href="/portal/dispatch">Gửi ZNS/SMS</Link> nếu cần gửi tin.
+      </p>
+      {!canAllocate && <p className="hint">Cần duyệt hoặc chạy campaign trước khi cấp mã.</p>}
+      {user?.role !== "admin" && <p className="hint">Chỉ quản trị viên được cấp mã cho nhóm khách.</p>}
       <form onSubmit={handleAllocate} className="row" style={{ alignItems: "flex-end" }}>
         <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-          <label>Tier (phân tách bởi dấu phẩy)</label>
+          <label>Nhóm khách CRM (tier, cách nhau bằng dấu phẩy)</label>
           <input value={tier} onChange={(e) => setTier(e.target.value)} placeholder="vip,vvip" />
         </div>
         <button className="btn" type="submit" disabled={running || !canAllocate || user?.role !== "admin"}>
-          {running ? "Đang cấp phát..." : "Allocate"}
+          {running ? "Đang cấp mã..." : "Cấp mã cho nhóm khách"}
         </button>
       </form>
 
@@ -549,6 +597,7 @@ function AllocateCard({
           </tbody>
         </table>
       )}
+      </details>
     </div>
   );
 }
@@ -569,15 +618,21 @@ function emptyTierRow(): TierRow {
 function PrizeTiersCard({
   campaign,
   tiers,
+  loading,
+  loadError,
   onError,
   onNotice,
   onGenerated,
+  onReload,
 }: {
   campaign: Campaign;
   tiers: PrizeTier[];
+  loading: boolean;
+  loadError: boolean;
   onError: (msg: string) => void;
   onNotice: (msg: string) => void;
   onGenerated: () => void;
+  onReload: () => void;
 }) {
   const user = getUser();
   const [rows, setRows] = useState<TierRow[]>([emptyTierRow()]);
@@ -586,7 +641,6 @@ function PrizeTiersCard({
 
   const canGenerate = campaign.status === "approved" || campaign.status === "running" || campaign.status === "draft";
   const isWeighted = campaign.distributionMode === "weighted_random";
-  const isDirect = campaign.distributionMode === "direct";
 
   function updateRow(i: number, patch: Partial<TierRow>) {
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -623,54 +677,35 @@ function PrizeTiersCard({
   }
 
   return (
-    <div className="card">
-      <h2>Mệnh giá / đầu mã (nhiều mệnh giá trong 1 campaign)</h2>
+    <div className="card" id="nhom-ma">
+      <h2>Nhóm mã và mệnh giá</h2>
       <p className="hint">
-        Bước khai báo mã dùng chung cho mọi loại campaign — không riêng minigame (vd Lucky Spin: 38K/68K/88K). Mỗi
-        mệnh giá khai báo 1 prefix mã riêng — Core tự sinh mã ngẫu nhiên (prefix + 5 ký tự) và nạp vào pool. Nếu muốn
-        dùng mã có sẵn từ ERP thay vì tự sinh, dùng &quot;Import lô ERP&quot; và chọn đúng prefix đã khai báo ở đây.{" "}
-        {isWeighted && "Campaign này dùng quay số theo tỷ lệ — nhập tỷ trọng % cho từng mệnh giá."}
-        {isDirect && "Campaign này là distribution_mode='direct' — nếu dùng cho game nhiều mệnh giá, mệnh giá trúng thưởng do CODE GAME của bạn tự quyết định (không phải Core), game gọi API kèm đích danh mệnh giá cần lấy."}
-        {!isWeighted && !isDirect && "Chi nhánh gọi POST /api/v1/branches/claim để rút mã từ lô đã cấp — xem thêm ở card \"Cấp lô cho cụm chi nhánh\" bên dưới."}
+        Mỗi nhóm có một đầu mã và mệnh giá. Ví dụ: đầu mã <span className="mono">DD38-</span> dành cho voucher 38.000đ.
+        Bảng dưới đây cho biết các nhóm đã khai báo và số mã theo trạng thái.
       </p>
       {isWeighted && (
         <p className="hint">
-          <strong>Tỷ trọng %</strong>: tỷ lệ % mệnh giá này được chọn khi quay ngẫu nhiên (vd 30/40/30 ≈ 30%/40%/30%
-          lượt quay, không cần tổng đúng 100). Game gọi <code>POST /api/v1/issue</code>{" "}
-          <strong>KHÔNG được truyền tham số mệnh giá</strong> — Core tự chọn theo đúng tỷ trọng đã khai ở đây. Bấm
-          &quot;Sửa&quot; ngay trong bảng bên dưới để chỉnh lại tỷ trọng nếu phát hiện khai sai (vd khai tỷ trọng cao
-          nhưng số mã còn lại quá ít) — không ảnh hưởng gì tới mã đã sinh/đã trúng trước đó, chỉ đổi xác suất cho các
-          lượt quay từ lúc lưu trở đi.
+          Với quay số theo tỷ lệ, hệ thống chọn nhóm dựa trên tỷ trọng tương đối. Ví dụ 30 và 70 tương ứng tỷ lệ 30% và
+          70% khi cả hai nhóm còn mã. Bạn có thể sửa tỷ trọng cho các lượt quay sau.
         </p>
       )}
-      {isDirect && (
-        <p className="hint">
-          Nếu dùng cho game nhiều mệnh giá: vì campaign này KHÔNG dùng quay số theo tỷ lệ, code game phải tự quyết
-          định mệnh giá trúng thưởng rồi gọi <code>POST /api/v1/issue</code> kèm{" "}
-          <span className="mono">denomination</span> đích danh mệnh giá đó — Core chỉ phục vụ đúng theo yêu cầu,
-          không tự random hộ.
-        </p>
-      )}
-      {user?.role !== "admin" && <p className="hint">Chỉ role admin được sinh mã (tạo voucher hàng loạt).</p>}
       <p className="hint">
-        <strong>Bill tối thiểu</strong> (tuỳ chọn): giá trị hoá đơn tối thiểu RIÊNG cho mệnh giá này — chỉ lưu để tra
-        cứu/báo cáo, KHÔNG tự chặn giao dịch ở validate/redeem.
+        <strong>Có mã từ ERP hoặc cần bổ sung mã cho nhóm đã có?</strong> Vào <Link href={`/portal/batches?campaign_code=${encodeURIComponent(campaign.code)}`}>Import lô ERP</Link>.
+        Mã trong file phải bắt đầu bằng một đầu mã đã khai báo; kiểm tra mệnh giá trong file khớp nhóm trước khi nhập.
       </p>
 
-      {tiers.length > 0 && (
-        <table style={{ marginBottom: 16 }}>
+      {loading ? <p className="hint">Đang tải nhóm mã...</p> : loadError ? (
+        <div className="alert alert-error">Không tải được nhóm mã. <button type="button" className="btn btn-secondary btn-sm" onClick={onReload}>Thử lại</button></div>
+      ) : tiers.length > 0 ? (
+        <div style={{ overflowX: "auto", marginBottom: 16 }}><table>
           <thead>
             <tr>
-              <th>Prefix</th>
+              <th>Đầu mã</th>
               <th>Mệnh giá</th>
-              <th>Bill tối thiểu</th>
-              <th>Đã khai báo</th>
-              <th>Đã sinh</th>
-              <th>Còn lại</th>
-              <th>Đã trúng</th>
-              <th>Đã dùng (redeem)</th>
-              <th>Bắt buộc mã KH</th>
-              {isWeighted && <th>Tỷ trọng %</th>}
+              <th>Tổng mã</th>
+              <th>Đã nhập / tạo</th>
+              <th>Đã sử dụng</th>
+              {isWeighted && <th>Tỷ trọng</th>}
             </tr>
           </thead>
           <tbody>
@@ -678,30 +713,42 @@ function PrizeTiersCard({
               <tr key={t.id}>
                 <td className="mono">{t.codePrefix}</td>
                 <td>{fmtVnd(t.denomination)}</td>
-                <td>{t.minBasketValue !== null ? fmtVnd(t.minBasketValue) : "—"}</td>
-                <td>{t.quantityTotal}</td>
                 <td>{t.generatedCount}</td>
                 <td>
                   <span className="badge badge-active">{t.remaining}</span>
                 </td>
-                <td>{t.claimed}</td>
                 <td>{t.redeemedCount}</td>
-                <td>{t.requiresCustomerId ? "Có" : "Không"}</td>
                 {isWeighted && (
                   <EditableOddsWeightCell campaignId={campaign.id} tier={t} onSaved={onGenerated} onError={onError} />
                 )}
               </tr>
             ))}
           </tbody>
-        </table>
-      )}
+        </table><p className="hint">“Đã nhập / tạo” là số mã đang ở trạng thái IMPORTED; có thể gồm mã đã gắn khách hoặc lô chi nhánh. “Đã sử dụng” là số mã đang ở trạng thái REDEEMED.</p>
+        <details className="campaign-details">
+          <summary>Xem thêm cấu hình từng nhóm</summary>
+          <p className="hint">Hóa đơn tối thiểu chỉ được lưu để tra cứu và báo cáo; hệ thống chưa tự kiểm tra điều kiện này khi sử dụng voucher.</p>
+          {tiers.map((tier) => (
+            <p className="hint" key={tier.id}>
+              <strong className="mono">{tier.codePrefix}</strong> · Số yêu cầu khi tạo nhóm: {tier.quantityTotal} ·
+              Hóa đơn tối thiểu: {tier.minBasketValue !== null ? fmtVnd(tier.minBasketValue) : "không khai"} ·
+              Import bắt buộc mã khách: {tier.requiresCustomerId ? "có" : "không"} · Mã ở trạng thái khác IMPORTED: {tier.claimed}
+            </p>
+          ))}
+        </details></div>
+      ) : <p className="hint">Chưa có nhóm mã nào được khai báo.</p>}
 
+      <details className="campaign-details">
+        <summary>Thêm nhóm mới và tự sinh mã</summary>
+        <p className="hint">Mỗi dòng tạo một nhóm với đầu mã mới và sinh số lượng mã đã nhập. Để bổ sung mã ERP cho đầu mã đã có, dùng Import lô ERP.</p>
+        <p className="hint"><strong>Bill tối thiểu</strong> chỉ được lưu để tra cứu và báo cáo; hệ thống hiện không tự kiểm tra điều kiện này khi sử dụng voucher.</p>
+        {user?.role !== "admin" && <p className="hint">Chỉ quản trị viên được tạo nhóm và sinh mã.</p>}
       <form onSubmit={handleSubmit}>
         <div className="stack">
           {rows.map((row, i) => (
-            <div key={i} className="row" style={{ alignItems: "flex-end" }}>
+            <div key={i} className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
               <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-                <label>Prefix mã</label>
+                <label>Đầu mã (prefix)</label>
                 <input value={row.codePrefix} onChange={(e) => updateRow(i, { codePrefix: e.target.value })} placeholder="DD38-" required />
               </div>
               <div className="field" style={{ width: 160, marginBottom: 0 }}>
@@ -728,13 +775,14 @@ function PrizeTiersCard({
               </div>
               {isWeighted && (
                 <div className="field" style={{ width: 120, marginBottom: 0 }}>
-                  <label>Tỷ trọng %</label>
+                  <label>Tỷ trọng</label>
                   <input
                     type="number"
                     min={1}
                     value={row.oddsWeight}
                     onChange={(e) => updateRow(i, { oddsWeight: e.target.value })}
                     placeholder="vd 30"
+                    required
                   />
                 </div>
               )}
@@ -755,7 +803,7 @@ function PrizeTiersCard({
                     checked={row.requiresCustomerId}
                     onChange={(e) => updateRow(i, { requiresCustomerId: e.target.checked })}
                   />
-                  Bắt buộc mã KH
+                  Import bắt buộc mã khách
                 </label>
               </div>
               <button
@@ -801,6 +849,7 @@ function PrizeTiersCard({
           </tbody>
         </table>
       )}
+      </details>
     </div>
   );
 }
@@ -842,7 +891,7 @@ function EditableOddsWeightCell({
   if (!editing) {
     return (
       <td>
-        <span className="mono">{tier.oddsWeight !== null ? `${tier.oddsWeight}%` : "—"}</span>{" "}
+        <span className="mono">{tier.oddsWeight !== null ? tier.oddsWeight : "—"}</span>{" "}
         <button
           type="button"
           className="btn btn-secondary btn-sm"
@@ -933,8 +982,8 @@ function BranchLotsCard({
   }
 
   return (
-    <div className="card">
-      <h2>Cấp lô cho cụm chi nhánh (Mode 2)</h2>
+    <div className="card" id="lo-chi-nhanh">
+      <h2>Cấp lô cho cụm chi nhánh</h2>
       <p className="hint">
         Lấy 1 phần mã từ pool đã khai báo ở &quot;Mệnh giá / đầu mã&quot; phía trên, gán cho 1 cụm chi nhánh (theo AM
         quản lý, hoặc chỉ định thẳng danh sách mã chi nhánh). Chi nhánh sau đó tự gọi{" "}
