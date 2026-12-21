@@ -10,22 +10,16 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { CampaignReportView, type CampaignReport } from "@/components/campaign-report-view";
-
-interface CampaignOption {
-  id: string;
-  code: string;
-  name: string;
-  type: string;
-  status: string;
-}
+import { useCampaignChoices } from "@/lib/portal-choices";
 
 function ReportsPageInner() {
   const searchParams = useSearchParams();
   const preselectedId = searchParams.get("campaign_id");
 
-  const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
-  const [listError, setListError] = useState<string | null>(null);
+  const choices = useCampaignChoices();
+  const campaigns = choices.items;
+  const loadingList = choices.loading;
+  const listError = choices.error;
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(preselectedId ?? "");
 
@@ -34,30 +28,28 @@ function ReportsPageInner() {
   const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
-    adminFetch<{ campaigns: CampaignOption[] }>("/api/v1/campaigns?limit=200")
-      .then((data) => setCampaigns(data.campaigns))
-      .catch((err) => setListError(err instanceof ApiError ? err.message : "Không tải được danh sách campaign"))
-      .finally(() => setLoadingList(false));
-  }, []);
-
-  useEffect(() => {
     if (!selectedId) {
       setReport(null);
+      setLoadingReport(false);
+      setReportError(null);
       return;
     }
+    const controller = new AbortController();
     setLoadingReport(true);
     setReportError(null);
-    adminFetch<{ report: CampaignReport }>(`/api/v1/reports/campaign/${selectedId}`)
-      .then((data) => setReport(data.report))
-      .catch((err) => setReportError(err instanceof ApiError ? err.message : "Không tải được báo cáo"))
-      .finally(() => setLoadingReport(false));
+    setReport(null);
+    adminFetch<{ report: CampaignReport }>(`/api/v1/reports/campaign/${selectedId}`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setReport(data.report); })
+      .catch((err) => { if (!controller.signal.aborted) setReportError(err instanceof ApiError ? err.message : "Không tải được báo cáo"); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingReport(false); });
+    return () => controller.abort();
   }, [selectedId]);
 
   const filteredCampaigns = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return campaigns;
-    return campaigns.filter((c) => c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
-  }, [campaigns, search]);
+    return campaigns.filter((c) => c.id === selectedId || c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+  }, [campaigns, search, selectedId]);
 
   const selectedCampaign = campaigns.find((c) => c.id === selectedId) ?? null;
 
@@ -74,7 +66,7 @@ function ReportsPageInner() {
           </div>
           <div className="field" style={{ flex: 1 }}>
             <label>Campaign cần xem báo cáo</label>
-            <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} disabled={loadingList}>
+            <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} disabled={loadingList || !!listError}>
               <option value="">— Chọn campaign —</option>
               {filteredCampaigns.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -84,7 +76,7 @@ function ReportsPageInner() {
             </select>
           </div>
         </div>
-        {listError && <div className="alert alert-error">{listError}</div>}
+        {listError && <div className="alert alert-error">{listError} <button type="button" className="btn btn-secondary btn-sm" onClick={choices.reload}>Thử lại</button></div>}
         {loadingList && <p className="muted">Đang tải danh sách campaign...</p>}
       </div>
 

@@ -3,6 +3,8 @@
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { formatDateTimeVN } from "@/lib/format-datetime";
+import { useCampaignChoices } from "@/lib/portal-choices";
+import { CampaignSelect } from "@/components/campaign-select";
 
 interface IssueOutput {
   code: string;
@@ -60,6 +62,7 @@ const jsonBoxStyle: CSSProperties = {
 };
 
 export default function IssueTestPage() {
+  const choices = useCampaignChoices();
   const [campaignCode, setCampaignCode] = useState("");
   const [phone, setPhone] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -125,8 +128,8 @@ export default function IssueTestPage() {
             <h2>Yêu cầu cấp mã</h2>
             {error && <div className="alert alert-error">{error}</div>}
             <div className="field">
-              <label>Campaign code</label>
-              <input value={campaignCode} onChange={(e) => setCampaignCode(e.target.value)} required />
+              <label htmlFor="issue-campaign">Chọn campaign</label>
+              <CampaignSelect id="issue-campaign" value={campaignCode} onChange={setCampaignCode} campaigns={choices.items} loading={choices.loading} error={choices.error} onRetry={choices.reload} required />
             </div>
             <div className="field">
               <label>SĐT người chơi (bắt buộc)</label>
@@ -171,7 +174,7 @@ export default function IssueTestPage() {
                 mệnh giá sẽ bị từ chối).
               </p>
             </div>
-            <button className="btn" type="submit" disabled={submitting}>
+            <button className="btn" type="submit" disabled={submitting || choices.loading || !!choices.error || (!!campaignCode && !choices.items.some((campaign) => campaign.code === campaignCode))}>
               {submitting ? "Đang gọi..." : "Cấp voucher"}
             </button>
           </form>

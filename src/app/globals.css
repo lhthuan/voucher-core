@@ -459,6 +459,16 @@ p.subtitle {
 }
 .campaign-details[open] > summary { margin-bottom: 14px; }
 
+.branch-picker {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.branch-picker summary { cursor: pointer; }
+.branch-picker[open] summary { margin-bottom: 10px; }
+.branch-picker-list { max-height: 220px; overflow-y: auto; margin-top: 8px; }
+.field .branch-picker-list label { display: flex; padding: 5px 0; margin: 0; font-weight: 400; }
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -593,6 +603,12 @@ tr.clickable {
 .field textarea:focus {
   outline: 2px solid var(--brand);
   outline-offset: -1px;
+}
+.field input[type="checkbox"],
+.field input[type="radio"] {
+  width: auto;
+  padding: 0;
+  flex: none;
 }
 .field-row {
   display: grid;

@@ -6,6 +6,8 @@ import Link from "next/link";
 import { adminFetch, ApiError, getUser } from "@/lib/admin-portal-client";
 import { toDateOnlyValue, startOfDayVNIso, endOfDayVNIso } from "@/lib/format-datetime";
 import { CampaignReportView, type CampaignReport } from "@/components/campaign-report-view";
+import { useBranchChoices } from "@/lib/portal-choices";
+import { BranchTargetSelect } from "@/components/branch-target-select";
 
 interface Campaign {
   id: string;
@@ -232,7 +234,7 @@ export default function CampaignDetailPage() {
       )}
 
       {campaign.distributionMode === "branch_pool" && (
-        <BranchLotsCard campaign={campaign} lots={branchLots} onError={setError} onNotice={setNotice} onAllocated={loadBranchLots} />
+        <BranchLotsCard campaign={campaign} tiers={prizeTiers} loadingTiers={loadingPrizeTiers} tiersError={prizeTiersError} lots={branchLots} onError={setError} onNotice={setNotice} onAllocated={loadBranchLots} />
       )}
 
       <div className="card" id="bao-cao">
@@ -930,32 +932,44 @@ function EditableOddsWeightCell({
 
 function BranchLotsCard({
   campaign,
+  tiers,
+  loadingTiers,
+  tiersError,
   lots,
   onError,
   onNotice,
   onAllocated,
 }: {
   campaign: Campaign;
+  tiers: PrizeTier[];
+  loadingTiers: boolean;
+  tiersError: boolean;
   lots: BranchLot[];
   onError: (msg: string) => void;
   onNotice: (msg: string) => void;
   onAllocated: () => void;
 }) {
   const user = getUser();
+  const branches = useBranchChoices();
   const [codePrefix, setCodePrefix] = useState("");
   const [quantity, setQuantity] = useState("");
   const [amName, setAmName] = useState("");
-  const [branchCodesRaw, setBranchCodesRaw] = useState("");
+  const [targetMode, setTargetMode] = useState<"am" | "branches">("am");
+  const [branchCodes, setBranchCodes] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (targetMode === "am" && (!amName || !branches.items.some((branch) => branch.amName === amName))) {
+      onError("Hãy chọn AM quản lý cụm chi nhánh.");
+      return;
+    }
+    if (targetMode === "branches" && (branchCodes.length === 0 || branchCodes.some((code) => !branches.items.some((branch) => branch.code === code)))) {
+      onError("Hãy chọn các chi nhánh đang hoạt động.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const branchCodes = branchCodesRaw
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean);
       const data = await adminFetch<{ branchCodes: string[]; requested: number; allocated: number }>(
         `/api/v1/campaigns/${campaign.id}/branch-lots`,
         {
@@ -963,8 +977,7 @@ function BranchLotsCard({
           body: JSON.stringify({
             code_prefix: codePrefix.trim().toUpperCase(),
             quantity: Number(quantity),
-            ...(amName.trim() ? { am_name: amName.trim() } : {}),
-            ...(branchCodes.length > 0 ? { branch_codes: branchCodes } : {}),
+            ...(targetMode === "am" ? { am_name: amName } : { branch_codes: branchCodes }),
           }),
         },
       );
@@ -972,7 +985,7 @@ function BranchLotsCard({
       setCodePrefix("");
       setQuantity("");
       setAmName("");
-      setBranchCodesRaw("");
+      setBranchCodes([]);
       onAllocated();
     } catch (err) {
       onError(err instanceof ApiError ? err.message : "Cấp lô thất bại");
@@ -1021,25 +1034,21 @@ function BranchLotsCard({
       <form onSubmit={handleSubmit}>
         <div className="field-row">
           <div className="field">
-            <label>Prefix mã (đã khai báo ở trên)</label>
-            <input value={codePrefix} onChange={(e) => setCodePrefix(e.target.value)} placeholder="BR38-" required />
+            <label htmlFor="branch-lot-prefix">Chọn nhóm mã</label>
+            <select id="branch-lot-prefix" value={codePrefix} onChange={(e) => setCodePrefix(e.target.value)} disabled={loadingTiers || tiersError} required>
+              <option value="">{loadingTiers ? "Đang tải nhóm mã..." : "— Chọn đầu mã và mệnh giá —"}</option>
+              {tiers.map((tier) => <option key={tier.id} value={tier.codePrefix}>{tier.codePrefix} — {fmtVnd(tier.denomination)}</option>)}
+            </select>
+            {!loadingTiers && !tiersError && tiers.length === 0 && <p className="hint">Hãy khai báo nhóm mã trước khi cấp lô.</p>}
+            {tiersError && <p className="hint">Không tải được nhóm mã. Hãy thử lại tại mục Nhóm mã và mệnh giá.</p>}
           </div>
           <div className="field">
             <label>Số lượng</label>
             <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="100" required />
           </div>
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label>AM quản lý (cấp cho cả cụm)</label>
-            <input value={amName} onChange={(e) => setAmName(e.target.value)} placeholder="vd AM Can Tho" />
-          </div>
-          <div className="field">
-            <label>...hoặc mã chi nhánh (phân tách bởi dấu phẩy)</label>
-            <input value={branchCodesRaw} onChange={(e) => setBranchCodesRaw(e.target.value)} placeholder="CT01,CT02" />
-          </div>
-        </div>
-        <button className="btn" type="submit" disabled={submitting || user?.role !== "admin"}>
+        <BranchTargetSelect name="branch-lot-target" branches={branches.items} loading={branches.loading} error={branches.error} onRetry={branches.reload} mode={targetMode} onModeChange={setTargetMode} amName={amName} onAmChange={setAmName} branchCodes={branchCodes} onBranchesChange={setBranchCodes} />
+        <button className="btn" type="submit" disabled={submitting || user?.role !== "admin" || loadingTiers || tiersError || branches.loading || !!branches.error}>
           {submitting ? "Đang cấp..." : "Cấp lô"}
         </button>
       </form>

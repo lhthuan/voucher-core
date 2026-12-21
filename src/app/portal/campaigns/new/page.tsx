@@ -6,6 +6,8 @@ import { adminFetch, ApiError, getUser } from "@/lib/admin-portal-client";
 import { FileUploadImport } from "@/components/file-upload-import";
 import { type ParsedRow } from "@/lib/portal-file-import";
 import { startOfDayVNIso, endOfDayVNIso } from "@/lib/format-datetime";
+import { useBranchChoices } from "@/lib/portal-choices";
+import { BranchTargetSelect } from "@/components/branch-target-select";
 
 type DistributionMode = "direct" | "branch_pool" | "weighted_random";
 
@@ -865,7 +867,28 @@ function Step5Validity({
   );
 }
 
-function Step6BranchScope({
+function Step6BranchScope(props: {
+  campaign: WizardCampaign;
+  onNext: () => void;
+  onBack: () => void;
+  onError: (msg: string) => void;
+}) {
+  if (props.campaign.distributionMode !== "branch_pool") {
+    return (
+      <div className="card">
+        <h2>Bước 6: Phạm vi chi nhánh</h2>
+        <p className="hint">Campaign này không dùng kiểu phát hành theo cụm chi nhánh. Bạn có thể tiếp tục sang bước xem lại.</p>
+        <div className="row" style={{ marginTop: 16 }}>
+          <button type="button" className="btn btn-secondary" onClick={props.onBack}>← Quay lại</button>
+          <button type="button" className="btn" onClick={props.onNext}>Tiếp tục →</button>
+        </div>
+      </div>
+    );
+  }
+  return <Step6BranchPool {...props} />;
+}
+
+function Step6BranchPool({
   campaign,
   onNext,
   onBack,
@@ -876,58 +899,59 @@ function Step6BranchScope({
   onBack: () => void;
   onError: (msg: string) => void;
 }) {
+  const branches = useBranchChoices();
+  const [tiers, setTiers] = useState<Array<{ id: string; codePrefix: string; denomination: number }>>([]);
+  const [loadingTiers, setLoadingTiers] = useState(true);
+  const [tiersError, setTiersError] = useState(false);
+  const [tiersReloadKey, setTiersReloadKey] = useState(0);
   const [codePrefix, setCodePrefix] = useState("");
   const [quantity, setQuantity] = useState("");
   const [amName, setAmName] = useState("");
-  const [branchCodesRaw, setBranchCodesRaw] = useState("");
+  const [targetMode, setTargetMode] = useState<"am" | "branches">("am");
+  const [branchCodes, setBranchCodes] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [allocated, setAllocated] = useState<{ branchCodes: string[]; allocated: number } | null>(null);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    adminFetch<{ tiers: Array<{ id: string; codePrefix: string; denomination: number }> }>(`/api/v1/campaigns/${campaign.id}/prize-tiers`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setTiers(data.tiers); })
+      .catch(() => { if (!controller.signal.aborted) setTiersError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingTiers(false); });
+    return () => controller.abort();
+  }, [campaign.id, tiersReloadKey]);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (targetMode === "am" && (!amName || !branches.items.some((branch) => branch.amName === amName))) {
+      onError("Hãy chọn AM quản lý cụm chi nhánh.");
+      return;
+    }
+    if (targetMode === "branches" && (branchCodes.length === 0 || branchCodes.some((code) => !branches.items.some((branch) => branch.code === code)))) {
+      onError("Hãy chọn các chi nhánh đang hoạt động.");
+      return;
+    }
     setSubmitting(true);
     onError("");
     try {
-      const branchCodes = branchCodesRaw.split(",").map((c) => c.trim()).filter(Boolean);
       const data = await adminFetch<{ branchCodes: string[]; allocated: number }>(`/api/v1/campaigns/${campaign.id}/branch-lots`, {
         method: "POST",
         body: JSON.stringify({
           code_prefix: codePrefix.trim().toUpperCase(),
           quantity: Number(quantity),
-          ...(amName.trim() ? { am_name: amName.trim() } : {}),
-          ...(branchCodes.length > 0 ? { branch_codes: branchCodes } : {}),
+          ...(targetMode === "am" ? { am_name: amName } : { branch_codes: branchCodes }),
         }),
       });
       setAllocated(data);
       setCodePrefix("");
       setQuantity("");
       setAmName("");
-      setBranchCodesRaw("");
+      setBranchCodes([]);
     } catch (err) {
       onError(err instanceof ApiError ? err.message : "Cấp lô thất bại");
     } finally {
       setSubmitting(false);
     }
-  }
-
-  if (campaign.distributionMode !== "branch_pool") {
-    return (
-      <div className="card">
-        <h2>Bước 6: Phạm vi chi nhánh</h2>
-        <p className="hint">
-          Campaign này không dùng kiểu phát hành &quot;theo cụm chi nhánh&quot; — bỏ qua bước này. Voucher áp dụng cho
-          mọi chi nhánh trừ khi bạn tự chỉ định <code>allowed_store_ids</code> theo từng mã lúc import Excel.
-        </p>
-        <div className="row" style={{ marginTop: 16 }}>
-          <button type="button" className="btn btn-secondary" onClick={onBack}>
-            ← Quay lại
-          </button>
-          <button type="button" className="btn" onClick={onNext}>
-            Tiếp tục →
-          </button>
-        </div>
-      </div>
-    );
   }
 
   return (
@@ -945,25 +969,21 @@ function Step6BranchScope({
         )}
         <div className="field-row">
           <div className="field">
-            <label>Prefix mã (đã khai báo ở bước 3)</label>
-            <input value={codePrefix} onChange={(e) => setCodePrefix(e.target.value)} required />
+            <label htmlFor="wizard-branch-prefix">Chọn nhóm mã đã khai báo ở bước 3</label>
+            <select id="wizard-branch-prefix" value={codePrefix} onChange={(e) => setCodePrefix(e.target.value)} disabled={loadingTiers || tiersError} required>
+              <option value="">{loadingTiers ? "Đang tải nhóm mã..." : "— Chọn đầu mã và mệnh giá —"}</option>
+              {tiers.map((tier) => <option key={tier.id} value={tier.codePrefix}>{tier.codePrefix} — {tier.denomination.toLocaleString("vi-VN")}đ</option>)}
+            </select>
+            {tiersError && <p className="hint">Không tải được nhóm mã. <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setLoadingTiers(true); setTiersError(false); setTiersReloadKey((key) => key + 1); }}>Thử lại</button></p>}
+            {!loadingTiers && !tiersError && tiers.length === 0 && <p className="hint">Hãy quay lại bước 3 để khai báo nhóm mã trước.</p>}
           </div>
           <div className="field">
             <label>Số lượng</label>
             <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} required />
           </div>
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label>AM quản lý</label>
-            <input value={amName} onChange={(e) => setAmName(e.target.value)} placeholder="vd AM Can Tho" />
-          </div>
-          <div className="field">
-            <label>...hoặc mã chi nhánh (phân tách bởi dấu phẩy)</label>
-            <input value={branchCodesRaw} onChange={(e) => setBranchCodesRaw(e.target.value)} placeholder="CT01,CT02" />
-          </div>
-        </div>
-        <button className="btn btn-secondary" type="submit" disabled={submitting}>
+        <BranchTargetSelect name="wizard-branch-target" branches={branches.items} loading={branches.loading} error={branches.error} onRetry={branches.reload} mode={targetMode} onModeChange={setTargetMode} amName={amName} onAmChange={setAmName} branchCodes={branchCodes} onBranchesChange={setBranchCodes} />
+        <button className="btn btn-secondary" type="submit" disabled={submitting || loadingTiers || tiersError || branches.loading || !!branches.error}>
           {submitting ? "Đang cấp..." : "Cấp lô"}
         </button>
       </form>

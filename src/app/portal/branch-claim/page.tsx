@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { formatDateTimeVN } from "@/lib/format-datetime";
+import { useBranchChoices, useCampaignChoices } from "@/lib/portal-choices";
+import { CampaignSelect } from "@/components/campaign-select";
 
 interface ClaimOutput {
   code: string;
@@ -13,6 +15,9 @@ interface ClaimOutput {
 }
 
 export default function BranchClaimTestPage() {
+  const campaigns = useCampaignChoices();
+  const branches = useBranchChoices();
+  const eligibleCampaigns = campaigns.items.filter((campaign) => campaign.distributionMode === "branch_pool");
   const [campaignCode, setCampaignCode] = useState("");
   const [branchCode, setBranchCode] = useState("");
   const [externalRef, setExternalRef] = useState("");
@@ -60,12 +65,19 @@ export default function BranchClaimTestPage() {
         <h2>Yêu cầu rút mã</h2>
         {error && <div className="alert alert-error">{error}</div>}
         <div className="field">
-          <label>Campaign code</label>
-          <input value={campaignCode} onChange={(e) => setCampaignCode(e.target.value)} required />
+          <label htmlFor="claim-campaign">Chọn campaign</label>
+          <CampaignSelect id="claim-campaign" value={campaignCode} onChange={setCampaignCode} campaigns={eligibleCampaigns} loading={campaigns.loading} error={campaigns.error} onRetry={campaigns.reload} required />
+          <p className="hint">Chỉ hiển thị campaign phát hành theo cụm chi nhánh.</p>
         </div>
         <div className="field">
-          <label>Mã chi nhánh</label>
-          <input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} placeholder="vd CT01" required />
+          <label htmlFor="claim-branch">Chọn chi nhánh</label>
+          <select id="claim-branch" value={branchCode} onChange={(e) => setBranchCode(e.target.value)} disabled={branches.loading || !!branches.error} required>
+            <option value="">{branches.loading ? "Đang tải chi nhánh..." : "— Chọn chi nhánh —"}</option>
+            {branchCode && !branches.loading && !branches.items.some((branch) => branch.code === branchCode) && <option value={branchCode} disabled>Chi nhánh không còn hoạt động</option>}
+            {branches.items.map((branch) => <option key={branch.id} value={branch.code}>{branch.name} — {branch.code}</option>)}
+          </select>
+          {branches.error && <p className="hint">Không tải được chi nhánh: {branches.error} <button type="button" className="btn btn-secondary btn-sm" onClick={branches.reload}>Thử lại</button></p>}
+          {!branches.loading && !branches.error && branches.items.length === 0 && <p className="hint">Chưa có chi nhánh đang hoạt động.</p>}
         </div>
         <div className="field">
           <label>External ref (bắt buộc — mã hoá đơn/giao dịch)</label>
@@ -75,7 +87,7 @@ export default function BranchClaimTestPage() {
           <label>SĐT khách (tuỳ chọn, trừ khi campaign bắt buộc)</label>
           <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="để trống nếu khách vãng lai" />
         </div>
-        <button className="btn" type="submit" disabled={submitting}>
+        <button className="btn" type="submit" disabled={submitting || campaigns.loading || !!campaigns.error || branches.loading || !!branches.error || (!!campaignCode && !eligibleCampaigns.some((campaign) => campaign.code === campaignCode)) || (!!branchCode && !branches.items.some((branch) => branch.code === branchCode))}>
           {submitting ? "Đang rút mã..." : "Rút mã"}
         </button>
       </form>

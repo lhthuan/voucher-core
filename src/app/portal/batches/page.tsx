@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { adminFetch, ApiError } from "@/lib/admin-portal-client";
 import { FileUploadImport } from "@/components/file-upload-import";
+import { CampaignSelect } from "@/components/campaign-select";
+import { useCampaignChoices } from "@/lib/portal-choices";
 import { exportToCsv, toDatetimeLocalValue, type ParsedRow } from "@/lib/portal-file-import";
 import { formatDateTimeVN as fmtDateTime, toDateOnlyValue, endOfDayVNIso } from "@/lib/format-datetime";
 
@@ -68,6 +70,7 @@ function emptyRow(): Row {
 }
 
 function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: string }) {
+  const choices = useCampaignChoices();
   const [defaultCampaignCode, setDefaultCampaignCode] = useState(campaignFromLink);
   const [erpBatchRef, setErpBatchRef] = useState("");
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
@@ -116,6 +119,15 @@ function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: stri
     e.preventDefault();
     setError(null);
     setResult(null);
+
+    if (choices.loading || choices.error) {
+      setError("Hãy tải danh sách campaign trước khi import.");
+      return;
+    }
+    if (defaultCampaignCode && !choices.items.some((campaign) => campaign.code === defaultCampaignCode)) {
+      setError("Campaign đã chọn không còn trong danh sách. Vui lòng chọn lại.");
+      return;
+    }
 
     const vouchers: Array<Record<string, unknown>> = [];
     for (let i = 0; i < rows.length; i++) {
@@ -184,9 +196,9 @@ function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: stri
         <h2>Thông tin lô</h2>
         {error && <div className="alert alert-error" style={{ whiteSpace: "pre-line" }}>{error}</div>}
         <div className="field" style={{ maxWidth: 480 }}>
-          <label>Campaign áp dụng cho lô (mã campaign)</label>
-          <input value={defaultCampaignCode} onChange={(e) => setDefaultCampaignCode(e.target.value)} placeholder="Ví dụ: CRM-CP-REDEEM-VOUCHER" />
-          <p className="hint">Dùng cho các dòng chưa có campaign_code. Nếu đã nhập ở đây, campaign_code trong file phải giống mã này. Để trống cả hai nếu nhập vào kho chung.</p>
+          <label htmlFor="batch-campaign">Campaign áp dụng cho lô</label>
+          <CampaignSelect id="batch-campaign" value={defaultCampaignCode} onChange={setDefaultCampaignCode} campaigns={choices.items} loading={choices.loading} error={choices.error} onRetry={choices.reload} emptyLabel="— Theo campaign trong file hoặc kho chung —" />
+          <p className="hint">Chọn campaign để áp dụng cho các dòng chưa có campaign_code. Nếu file có campaign_code, mã đó phải khớp campaign đã chọn. Để trống nếu muốn dùng campaign riêng trong file hoặc nhập vào kho chung.</p>
         </div>
         <div className="field" style={{ maxWidth: 360 }}>
           <label>Lô mã theo ngày tạo trên ERP</label>
@@ -229,9 +241,9 @@ function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: stri
                   <label>Mệnh giá</label>
                   <input type="number" min={1} value={row.denomination} onChange={(e) => updateRow(i, { denomination: e.target.value })} required />
                 </div>
-                <div className="field" style={{ width: 160, marginBottom: 0 }}>
-                  <label>Campaign code</label>
-                  <input value={row.campaignCode} onChange={(e) => updateRow(i, { campaignCode: e.target.value })} />
+                <div className="field" style={{ minWidth: 240, flex: 1, marginBottom: 0 }}>
+                  <label htmlFor={`batch-row-campaign-${i}`}>Campaign của mã này</label>
+                  <CampaignSelect id={`batch-row-campaign-${i}`} value={row.campaignCode} onChange={(value) => updateRow(i, { campaignCode: value })} campaigns={choices.items} loading={choices.loading} error={choices.error} onRetry={choices.reload} emptyLabel="— Theo campaign của lô / kho chung —" />
                 </div>
                 <div className="field" style={{ width: 110, marginBottom: 0 }}>
                   <label>Tier</label>
@@ -284,7 +296,7 @@ function BatchesImportPageContent({ campaignFromLink }: { campaignFromLink: stri
           {source === "manual" && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRows((rs) => [...rs, emptyRow()])}>
             + Thêm mã
           </button>}
-          <button className="btn" type="submit" disabled={submitting}>
+          <button className="btn" type="submit" disabled={submitting || choices.loading || !!choices.error || (!!defaultCampaignCode && !choices.items.some((campaign) => campaign.code === defaultCampaignCode))}>
             {submitting ? "Đang import..." : "Import lô"}
           </button>
         </div>
